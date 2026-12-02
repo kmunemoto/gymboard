@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { getMealPhotoUrl, resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
+import { resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
 import { autoMealType, buildMealInsert, capMealPhotos, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
 import { prepareMealPhoto } from "@/lib/mealImage";
-import { fetchMyMealChatSummaries, summarizeMealChats, type MealChatSummary, type MealChatUpdate } from "@/lib/mealChat";
+import { fetchMyMealChatSummaries, readFunctionErrorCode, summarizeMealChats, type MealChatSummary, type MealChatUpdate } from "@/lib/mealChat";
 import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
 import { MealComposerDialog, type MealComposerInput } from "./meals/MealComposerDialog";
 import { MealChatSheet } from "./meals/MealChatSheet";
@@ -89,7 +89,9 @@ const CustomerMeals = () => {
   const [composerMealType, setComposerMealType] = useState("");
 
   // 食事ごとの AI との会話
+  // 閉じても最後に開いた食事は持っておく（閉じる動きのあいだ中身を消さない）。別の食事を開いたら板ごと作り直す（key）
   const [chatMeal, setChatMeal] = useState<{ id: string; label: string } | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const [chatSummaries, setChatSummaries] = useState<Map<string, MealChatSummary>>(new Map());
 
   // Delete state
@@ -172,12 +174,7 @@ const CustomerMeals = () => {
       if (insertError) throw insertError;
       inserted = true;
 
-      const resolvedUrls = await Promise.all(uploaded.map(getMealPhotoUrl));
-      const newMeal: Meal = {
-        ...(mealData as unknown as Meal),
-        resolved_image_url: resolvedUrls[0] ?? "",
-        resolved_image_urls: resolvedUrls,
-      };
+      const [newMeal] = await resolveMealPhotoUrls([mealData as unknown as Meal]);
       setMeals((prev) => [newMeal, ...prev]);
       toast.success(uploaded.length ? t("meals.toast.uploadedAnalyzing") : t("meals.toast.textAnalyzing"));
 
@@ -186,8 +183,19 @@ const CustomerMeals = () => {
         body: {
           mealId: newMeal.id,
           mealTypeHint: mealType || undefined,
+          // AI の質問を会話に残してもらう（会話を見られるアプリだけが送る）
+          askQuestions: true,
         },
       });
+
+      // 分析の回数の上限（1日30回・1つの食事に3回）: ダミーの数字を入れず、記録ごと取り消す（合計を狂わせない）
+      if (fnError && (await readFunctionErrorCode(fnError)) === "analyze_limit") {
+        await supabase.from("meals").delete().eq("id", newMeal.id);
+        if (uploaded.length) await supabase.storage.from("meal-photos").remove(uploaded);
+        setMeals((prev) => prev.filter((m) => m.id !== newMeal.id));
+        toast.error(t("meals.toast.analyzeLimit"));
+        return;
+      }
 
       const isFallback = fnError || fnData?.fallback || fnData?.error;
 
@@ -523,7 +531,10 @@ const CustomerMeals = () => {
 
                         <MealChatEntry
                           summary={chatSummaries.get(meal.id)}
-                          onOpen={() => setChatMeal({ id: meal.id, label: `${meal.meal_type}・${formatDate(meal.created_at)}` })}
+                          onOpen={() => {
+                            setChatMeal({ id: meal.id, label: `${meal.meal_type}・${formatDate(meal.created_at)}` });
+                            setChatOpen(true);
+                          }}
                         />
                       </div>
                     ) : (
@@ -550,8 +561,10 @@ const CustomerMeals = () => {
       />
 
       <MealChatSheet
+        key={chatMeal?.id ?? "none"}
         meal={chatMeal}
-        onClose={() => setChatMeal(null)}
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
         onMealUpdated={handleMealUpdated}
         onMessagesChanged={handleChatChanged}
       />

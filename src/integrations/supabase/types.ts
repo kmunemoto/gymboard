@@ -1164,6 +1164,7 @@ export type Database = {
       }
       meal_ai_messages: {
         Row: {
+          before_update: Json | null
           content: string
           created_at: string
           id: string
@@ -1174,6 +1175,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          before_update?: Json | null
           content: string
           created_at?: string
           id?: string
@@ -1184,6 +1186,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          before_update?: Json | null
           content?: string
           created_at?: string
           id?: string
@@ -1209,6 +1212,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      meal_ai_usage: {
+        Row: {
+          created_at: string
+          id: number
+          kind: string
+          meal_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          kind: string
+          meal_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          kind?: string
+          meal_id?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       meals: {
         Row: {
@@ -3093,6 +3120,10 @@ export type Database = {
           p_tenant_id: string
         }
         Returns: Json
+      }
+      reserve_meal_ai_call: {
+        Args: { _kind: string; _meal_id: string; _user_id: string }
+        Returns: string
       }
       resolve_booking_capacity: {
         Args: { p_booking_date: string; p_tenant_id: string }

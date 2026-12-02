@@ -9,6 +9,7 @@
  *   4. ジムを閉じても会話が残る（delete_my_gym の消し込み漏れ）
  *   5. 写真の上限（10枚）・文章の上限（1000文字）が DB とアプリと Edge Function で食い違う
  *   6. 古いアプリが読む image_url を NULL にできるようにする（古いアプリの一覧が落ちる）
+ *   7. AI の回数を成功した会話で数える・同時に送るとすり抜ける・食事を消すと数が戻る（予約の仕組み）
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -54,6 +55,8 @@ describe("meal_ai_messages: 食事ごとの AI との会話", () => {
     expect(SQL).toMatch(/tenant_id\s+uuid NOT NULL REFERENCES public\.tenants\(id\)/);
     expect(SQL).toMatch(/role\s+text NOT NULL CHECK \(role IN \('user', 'assistant'\)\)/);
     expect(SQL).toMatch(/CHECK \(char_length\(content\) BETWEEN 1 AND 2000\)/);
+    // AI が記録を直したときの、直す前の記録
+    expect(SQL).toMatch(/before_update jsonb,/);
   });
 
   it("RLS を有効にし、別のジムからは RESTRICTIVE で塞ぐ", () => {
@@ -89,6 +92,47 @@ describe("meal_ai_messages: 食事ごとの AI との会話", () => {
       expect(sql, f).not.toMatch(/ON public\.meal_ai_messages[\s\S]{0,80}FOR (INSERT|UPDATE|DELETE|ALL)(?![\s\S]{0,40}RESTRICTIVE)/);
       expect(sql, f).not.toMatch(/GRANT (INSERT|UPDATE|DELETE|ALL)[^;]*ON public\.meal_ai_messages TO (authenticated|anon)/);
     }
+  });
+});
+
+describe("🔴 AI を呼ぶ回数の予約（meal_ai_usage / reserve_meal_ai_call）", () => {
+  const fn = SQL.slice(
+    SQL.indexOf("CREATE OR REPLACE FUNCTION public.reserve_meal_ai_call"),
+    SQL.indexOf("$function$;", SQL.indexOf("CREATE OR REPLACE FUNCTION public.reserve_meal_ai_call")),
+  );
+
+  it("表は service_role 専用（RLS 有効・ポリシー無し・anon/authenticated から REVOKE）", () => {
+    expect(SQL).toMatch(/ALTER TABLE public\.meal_ai_usage ENABLE ROW LEVEL SECURITY;/);
+    expect(SQL).toMatch(/REVOKE ALL ON public\.meal_ai_usage FROM anon;/);
+    expect(SQL).toMatch(/REVOKE ALL ON public\.meal_ai_usage FROM authenticated;/);
+    expect(SQL).not.toMatch(/CREATE POLICY[^;]*ON public\.meal_ai_usage/);
+  });
+
+  it("🔴 食事への外部キーにしない（食事を消しても数が戻らない）", () => {
+    const table = SQL.slice(SQL.indexOf("CREATE TABLE IF NOT EXISTS public.meal_ai_usage"), SQL.indexOf("CREATE INDEX IF NOT EXISTS meal_ai_usage_user_idx"));
+    expect(table).toMatch(/meal_id\s+uuid NOT NULL,/);
+    expect(table).not.toMatch(/REFERENCES public\.meals/);
+  });
+
+  it("🔴 同じお客様の予約は1本ずつ（advisory lock）。数えてから記録する", () => {
+    expect(fn).toContain("PERFORM pg_advisory_xact_lock(hashtextextended('meal_ai:' || _user_id::text, 0));");
+    const lock = fn.indexOf("pg_advisory_xact_lock");
+    expect(lock).toBeLessThan(fn.indexOf("SELECT count(*) INTO v_n"));
+    expect(fn.indexOf("RETURN 'limit_meal';")).toBeLessThan(fn.indexOf("INSERT INTO public.meal_ai_usage"));
+    expect(fn.indexOf("RETURN 'limit_day';")).toBeLessThan(fn.indexOf("INSERT INTO public.meal_ai_usage"));
+  });
+
+  it("呼べるのはサーバー（service_role）だけ", () => {
+    expect(fn).toMatch(/SECURITY DEFINER\s+SET search_path TO 'public'/);
+    expect(SQL).toContain("REVOKE ALL ON FUNCTION public.reserve_meal_ai_call(uuid, uuid, text) FROM PUBLIC, anon, authenticated;");
+    expect(SQL).toContain("GRANT EXECUTE ON FUNCTION public.reserve_meal_ai_call(uuid, uuid, text) TO service_role;");
+    expect(SQL).not.toMatch(/GRANT EXECUTE ON FUNCTION public\.reserve_meal_ai_call[^;]*TO[^;]*authenticated/);
+  });
+
+  it("上限: 会話 20回/食事・40回/24時間、分析 3回/食事・30回/24時間", () => {
+    expect(fn).toContain("v_limit_meal int := CASE _kind WHEN 'chat' THEN 20 WHEN 'analyze' THEN 3 END;");
+    expect(fn).toContain("v_limit_day  int := CASE _kind WHEN 'chat' THEN 40 WHEN 'analyze' THEN 30 END;");
+    expect(fn).toContain("created_at > now() - interval '24 hours'");
   });
 });
 

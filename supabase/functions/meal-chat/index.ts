@@ -3,14 +3,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { MEAL_STAGE_TIMEOUTS, askWithFallback, type AiCaller } from "../_shared/mealAiModel.ts";
 import { callAI } from "../_shared/aiGateway.ts";
 import {
-  MEAL_CHAT_HISTORY, MEAL_CHAT_LIMITS, buildMealChatSystem, normalizeChatMessage, parseMealChatReply, totalsOf,
+  MEAL_CHAT_HISTORY, MEAL_CHAT_LIMITS, buildMealChatSystem, normalizeChatMessage, parseMealChatReply, sanitizeDishes,
+  totalsOf,
 } from "../_shared/mealChat.ts";
 
 // 食事ごとの AI との会話（2026-12-02）。中身の決まりは _shared/mealChat.ts。
 //
 // - 話せるのは、その食事を記録したお客様本人だけ（トレーナーは読むだけ。meal_ai_messages の RLS）
 // - 🔴 会話（meal_ai_messages）を書くのはこの関数（service_role）だけ。お客様は直接書けない（AI の発言を作らせない）
-// - お客様の発言で記録が変わるなら、料理の一覧・数字・アドバイスを直す（合計は料理の合計から計算し直す）
+// - お客様の発言で記録が変わるなら、料理の一覧・数字・アドバイスを直す（合計は料理の合計から計算し直す）。
+//   直す前の記録は会話の行（before_update）に残す
+// - 🔴 回数の上限は AI を呼ぶ**前に**予約して数える（reserve_meal_ai_call。失敗した呼び出しも数える・同時に送っても1本ずつ）
 // - 写真は AI に渡さない（料理の一覧で足りる。速さと費用のため）＝ Storage は触らない
 
 // どの版が動いているかを外から確かめるための印（mem/ops/edge-function-deploy.md）
@@ -68,21 +71,18 @@ serve(async (req) => {
     if (!meal.analyzed) return json({ error: "分析が終わってからお試しください。", code: "not_analyzed" }, 409);
     if (!meal.tenant_id) return json({ error: "Meal has no gym", code: "bad_request" }, 400);
 
-    // ---- 回数の上限（お客様の発言の数）----
-    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    const [perMeal, perDay] = await Promise.all([
-      supabase.from("meal_ai_messages").select("id", { count: "exact", head: true })
-        .eq("meal_id", mealId).eq("role", "user"),
-      supabase.from("meal_ai_messages").select("id", { count: "exact", head: true })
-        .eq("user_id", userId).eq("role", "user").gte("created_at", since),
-    ]);
-    if (perMeal.error || perDay.error) throw new Error("Could not count messages");
-    if ((perMeal.count ?? 0) >= MEAL_CHAT_LIMITS.perMeal) {
+    // ---- 回数の上限（AI を呼ぶ前に1回分を予約する。上限は MEAL_CHAT_LIMITS と DB の reserve_meal_ai_call で同じ）----
+    const { data: quota, error: quotaErr } = await supabase.rpc("reserve_meal_ai_call", {
+      _user_id: userId, _meal_id: mealId, _kind: "chat",
+    });
+    if (quotaErr) throw new Error("Could not reserve AI quota");
+    if (quota === "limit_meal") {
       return json({ error: `この食事についての会話は${MEAL_CHAT_LIMITS.perMeal}回までです。`, code: "chat_limit_meal" }, 429);
     }
-    if ((perDay.count ?? 0) >= MEAL_CHAT_LIMITS.perDay) {
+    if (quota === "limit_day") {
       return json({ error: "今日のAIとの会話の上限に達しました。また明日お試しください。", code: "chat_limit_day" }, 429);
     }
+    if (quota !== "ok") throw new Error("Unexpected AI quota answer");
 
     // ---- 直近の会話 ----
     const { data: history, error: historyErr } = await supabase
@@ -100,12 +100,14 @@ serve(async (req) => {
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
+    // 今の料理の一覧（直し方 changes の番号の土台。形がおかしければ「内訳なし」扱いで、全部の料理を返させる）
+    const currentDishes = sanitizeDishes(meal.dishes);
     const system = buildMealChatSystem({
       meal_type: meal.meal_type,
       created_at: meal.created_at,
       description: meal.description,
       photo_count: photoCount(meal),
-      dishes: meal.dishes,
+      dishes: currentDishes,
       calories: meal.calories,
       protein: meal.protein,
       fat: meal.fat,
@@ -117,7 +119,7 @@ serve(async (req) => {
     // 主のモデルで聞き、失敗・時間切れ・読めない答えなら予備で1回だけ聞き直す
     const ask = await askWithFallback(
       caller(LOVABLE_API_KEY, [{ role: "system", content: system }, ...past, { role: "user", content: message }]),
-      parseMealChatReply,
+      (text) => parseMealChatReply(text, currentDishes),
       MEAL_STAGE_TIMEOUTS.chat,
       // AI の答えそのもの（お客様の話が入りうる）はログに出さない。失敗の理由（エラーの文）だけ
       (m, detail) => console.error(`[meal-chat] ${m}`, errorText(detail)),
@@ -130,6 +132,11 @@ serve(async (req) => {
     // ---- 記録を直す（必要なときだけ）----
     let updated = false;
     let mealOut: Record<string, unknown> | null = null;
+    // 直す前の記録（おかしな直し方をされても戻せるように、会話の行に残す）
+    const beforeUpdate = {
+      calories: meal.calories, protein: meal.protein, fat: meal.fat, carbs: meal.carbs, fiber: meal.fiber,
+      dishes: meal.dishes, feedback: meal.feedback,
+    };
     if (ask.result.update) {
       const patch: Record<string, unknown> = {
         ...totalsOf(ask.result.update.dishes),
@@ -155,6 +162,7 @@ serve(async (req) => {
       {
         meal_id: mealId, user_id: userId, tenant_id: meal.tenant_id,
         role: "assistant", content: ask.result.reply, updated_meal: updated,
+        before_update: updated ? beforeUpdate : null,
         created_at: new Date(sentAt.getTime() + 1).toISOString(),
       },
     ]);

@@ -4,8 +4,8 @@ import { isSafeOwnStoragePath } from "../_shared/storagePath.ts";
 import { MEAL_STAGE_TIMEOUTS, askWithFallback, type AiCaller } from "../_shared/mealAiModel.ts";
 import { callAI } from "../_shared/aiGateway.ts";
 import {
-  MAX_MEAL_DESCRIPTION, MAX_QUANTITY_NOTE, buildStage1System, buildStage2System, cleanMealText, cleanQuestions,
-  cleanUnsure, dishListText, mealPhotoRefs, questionsMessage, stage1UserText,
+  MAX_MEAL_DESCRIPTION, MAX_QUANTITY_NOTE, NOTHING_EATEN_FEEDBACK, acceptStage1, buildStage1System, buildStage2System,
+  cleanMealText, cleanQuestions, cleanUnsure, dishListText, mealPhotoRefs, questionsMessage, stage1UserText,
 } from "../_shared/mealInput.ts";
 
 // どの版が動いているかを外から確かめるための印（全部の応答に付く。中身は日付だけ）。
@@ -57,7 +57,9 @@ serve(async (req) => {
 
     // 🔴 imageUrl（リクエストの値）は使わない。写真・文章は食事の行（meals.image_urls / image_url / description）から読む
     //    （下の 🔴 参照）。古いアプリが送ってくる imageUrl は meals.image_url と同じ値なので、無視しても動きは変わらない。
-    const { mealId, mealTypeHint, quantityNote } = await req.json();
+    // askQuestions: 新しいアプリだけが true を送る。AI の質問（会話の最初の発言）は、会話を見られるアプリのときだけ残す
+    //    （古いアプリのお客様には見えず答えられない。トレーナーには答えの無い質問だけが並んでしまう）
+    const { mealId, mealTypeHint, quantityNote, askQuestions } = await req.json();
     if (!mealId) {
       return new Response(JSON.stringify({ error: "mealId required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -67,8 +69,9 @@ serve(async (req) => {
     const supabase = createClient(supabaseUrl, serviceKey);
 
     // ---- OWNERSHIP CHECK ----
+    // select("*"): 新しい列（image_urls・description）が DB に無い間に関数だけ先に出ても、今まで通り image_url で動く
     const { data: mealRow, error: mealErr } = await supabase
-      .from("meals").select("id, user_id, tenant_id, image_url, image_urls, description").eq("id", mealId).maybeSingle();
+      .from("meals").select("*").eq("id", mealId).maybeSingle();
     if (mealErr || !mealRow) {
       return new Response(JSON.stringify({ error: "Meal not found" }), {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -82,6 +85,19 @@ serve(async (req) => {
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+
+    // ---- 回数の上限（AI を呼ぶ前に1回分を予約する。1つの食事に3回・24時間に30回）----
+    // 2026-12-02 から1回に写真を最大10枚送れるので、何度でも呼べないようにする（reserve_meal_ai_call）
+    const { data: quota, error: quotaErr } = await supabase.rpc("reserve_meal_ai_call", {
+      _user_id: userId, _meal_id: mealId, _kind: "analyze",
+    });
+    // 予約そのものが失敗したとき（DB に関数がまだ無い等）は、今まで通り分析する（上限は費用の守り。分析を止めない）
+    if (quotaErr) console.error("[analyze-meal] could not reserve AI quota:", quotaErr.message);
+    else if (quota !== "ok") {
+      return new Response(JSON.stringify({ error: "分析の回数の上限に達しました。しばらくしてからお試しください。", code: "analyze_limit" }), {
+        status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // 写真の場所は食事の行から読む（リクエストの値は信じない）。1回の食事に最大10枚（image_urls）。
     // 🔴 2026-10-31 の点検: 以前はリクエストの imageUrl をそのまま service_role の createSignedUrl に渡していた。
@@ -130,6 +146,7 @@ serve(async (req) => {
       });
     }
 
+    const textOnly = resolvedImageUrls.length === 0;
     const stage1System = buildStage1System({
       photoCount: resolvedImageUrls.length, description, quantityNote: note, mealTypeHint: typeHint,
     });
@@ -146,25 +163,39 @@ serve(async (req) => {
       (text) => {
         let parsed;
         try { parsed = parseJson(text); } catch { parsed = null; }
-        return parsed?.dishes?.length ? parsed : null;
+        return acceptStage1(parsed, textOnly) ? parsed : null;
       },
       MEAL_STAGE_TIMEOUTS.dishes,
       logFallback("stage1"),
     );
     const stage1Result = stage1.result;
 
-    if (!stage1Result?.dishes?.length) {
+    if (!stage1Result) {
       console.error("Stage 1 failed:", stage1.raw);
       return new Response(JSON.stringify({ error: "料理の特定に失敗しました。もう一度お試しください。" }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
+    // 文章だけの記録で「何も食べていない」（朝食抜き など）: 0kcal で記録する（2段目は呼ばない）
+    if (stage1Result.dishes.length === 0) {
+      const zero = { calories: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 };
+      const { error: zeroErr } = await supabase.from("meals").update({
+        ...zero, meal_type: typeHint || "食事", feedback: NOTHING_EATEN_FEEDBACK, dishes: [], analyzed: true,
+      }).eq("id", mealId).eq("user_id", userId);
+      if (zeroErr) throw new Error("Database update failed");
+      console.log(`[analyze-meal] models stage1=${stage1.model} nothing eaten`);
+      return new Response(JSON.stringify({
+        success: true, analysis: { ...zero, meal_type: typeHint || "食事", dishes: [], feedback: NOTHING_EATEN_FEEDBACK, questions: [] },
+        models: { dishes: stage1.model, nutrition: null },
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     const stage2System = buildStage2System({
       dishList: dishListText(stage1Result.dishes),
       mealTypeHint: typeHint,
       unsure: cleanUnsure(stage1Result.unsure),
-      textOnly: resolvedImageUrls.length === 0,
+      textOnly,
     });
 
     // 2段目: 栄養の計算・アドバイス・お客様への質問（同じく、読めなければ予備で聞き直す）
@@ -217,7 +248,7 @@ serve(async (req) => {
 
     // 記録を正確にするための AI からの質問を、会話（meal_ai_messages）の最初の発言として残す。
     // 失敗しても分析の結果は返す（会話は無くても記録は使える）。もう会話がある食事には足さない（呼び直しで重ねない）
-    const ask = questionsMessage(questions);
+    const ask = askQuestions === true ? questionsMessage(questions) : null;
     if (ask && mealRow.tenant_id) {
       const { count } = await supabase
         .from("meal_ai_messages").select("id", { count: "exact", head: true }).eq("meal_id", mealId);

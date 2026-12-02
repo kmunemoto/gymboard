@@ -14,9 +14,10 @@
  *   6. 古いアプリ用の image_url に1枚目を入れ忘れる（古いアプリで写真が出ない）
  */
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import {
-  MAX_AI_QUESTIONS, buildStage1System, buildStage2System, cleanMealText, cleanQuestions, cleanUnsure, dishListText,
-  mealPhotoRefs, questionsMessage, stage1UserText,
+  MAX_AI_QUESTIONS, acceptStage1, buildStage1System, buildStage2System, cleanMealText, cleanQuestions, cleanUnsure,
+  dishListText, mealPhotoRefs, questionsMessage, stage1UserText,
 } from "../../supabase/functions/_shared/mealInput";
 import { isSafeOwnStoragePath } from "../../supabase/functions/_shared/storagePath";
 import {
@@ -53,6 +54,13 @@ describe("mealPhotoRefs（analyze-meal: 行から写真の一覧を作る）", (
     const many = Array.from({ length: 14 }, (_, i) => p(i));
     expect(mealPhotoRefs({ image_url: p(0), image_urls: many })).toHaveLength(10);
   });
+
+  it("🔴 同じ写真は1回だけ（同じパスを10回並べて AI に10枚読ませない）", () => {
+    expect(mealPhotoRefs({ image_url: p(0), image_urls: Array.from({ length: 10 }, () => p(0)) })).toEqual([
+      { kind: "path", value: p(0) },
+    ]);
+    expect(mealPhotoRefs({ image_url: p(0), image_urls: [p(0), p(1), p(0), p(2)] })?.map((r) => r.value)).toEqual([p(0), p(1), p(2)]);
+  });
 });
 
 describe("1段目（写真・文章 → 料理）の聞き方", () => {
@@ -78,6 +86,18 @@ describe("1段目（写真・文章 → 料理）の聞き方", () => {
     expect(sys).not.toContain("写真に映っているすべての料理");
     expect(sys).toContain("お客様の説明（食事の内容）：「醤油ラーメンと餃子6個」");
     expect(stage1UserText(0)).toBe("この説明の食事に含まれるすべての料理を特定してください。");
+  });
+
+  it("文章だけで「何も食べていない」なら、料理が空でも受け取る（0kcal の記録）。写真なら聞き直す", () => {
+    const sys = buildStage1System({ ...base, photoCount: 0, description: "朝食抜き" });
+    expect(sys).toContain('"nothing_eaten": false');
+    expect(buildStage1System({ ...base, photoCount: 1 })).not.toContain("nothing_eaten");
+    expect(acceptStage1({ dishes: [{ name: "x" }] }, false)).toBe(true);
+    expect(acceptStage1({ dishes: [], nothing_eaten: true }, true)).toBe(true);
+    expect(acceptStage1({ dishes: [], nothing_eaten: true }, false)).toBe(false);
+    expect(acceptStage1({ dishes: [] }, true)).toBe(false);
+    expect(acceptStage1({ dishes: "なし" }, true)).toBe(false);
+    expect(acceptStage1(null, true)).toBe(false);
   });
 
   it("写真に補足があれば、写っていない料理を足し、量の説明を優先させる", () => {
@@ -179,5 +199,31 @@ describe("アプリ側（src/lib/mealEntry.ts）", () => {
     expect([4, 5, 9, 10, 14, 15, 20, 21, 0].map(autoMealType)).toEqual([
       "間食", "朝食", "朝食", "昼食", "昼食", "夕食", "夕食", "間食", "間食",
     ]);
+  });
+});
+
+describe("analyze-meal のつなぎ方（回数の上限・質問・何も食べていない）", () => {
+  const src = readFileSync("supabase/functions/analyze-meal/index.ts", "utf8");
+
+  it("🔴 AI を呼ぶ前に1回分を予約する（1つの食事に3回・24時間に30回。同じ予約の仕組み）", () => {
+    const reserve = src.indexOf('supabase.rpc("reserve_meal_ai_call", {');
+    expect(reserve).toBeGreaterThan(-1);
+    expect(reserve).toBeLessThan(src.indexOf("await askWithFallback("));
+    expect(src).toContain('_user_id: userId, _meal_id: mealId, _kind: "analyze",');
+    expect(src).toContain('code: "analyze_limit"');
+    // 持ち主の確認より後（他人の食事の id で、その人の回数を使い切らせない）
+    expect(src.indexOf("if (mealRow.user_id !== userId) {")).toBeLessThan(reserve);
+  });
+
+  it("AI の質問を会話に残すのは、新しいアプリ（askQuestions: true）のときだけ", () => {
+    expect(src).toContain("const ask = askQuestions === true ? questionsMessage(questions) : null;");
+  });
+
+  it("文章だけで何も食べていないときは、2段目を呼ばずに 0kcal で記録する", () => {
+    const zero = src.indexOf("if (stage1Result.dishes.length === 0) {");
+    expect(zero).toBeGreaterThan(-1);
+    const secondAsk = src.indexOf("await askWithFallback(", src.indexOf("await askWithFallback(") + 1);
+    expect(zero).toBeLessThan(secondAsk);
+    expect(src.slice(zero, secondAsk)).toContain("feedback: NOTHING_EATEN_FEEDBACK");
   });
 });

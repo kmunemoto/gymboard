@@ -1,48 +1,89 @@
 import { supabase } from "@/integrations/supabase/client";
-import { mealPhotoPaths } from "@/lib/mealEntry";
+import { MAX_MEAL_PHOTOS } from "@/lib/mealEntry";
 
 /**
- * Resolves a meal image_url to a displayable URL.
- * - Old records store full public URLs → returned as-is
- * - New records store storage paths like "userId/filename.jpg" → signed URL generated
- * - 文章だけの記録（image_url = ''）は '' のまま（署名を頼まない）
+ * 食事の写真を画面に出せる URL にする。
+ *
+ * 🔴 2026-12-02（レビューの指摘）: 写真のパスは**お客様が自分の行に好きに書ける**。以前は1枚ずつ
+ *    `createSignedUrl(path)` を呼んでいて、storage-js はパスを URL に**つなぐだけ**なので、
+ *    `../../../../../auth/v1/logout` のようなパスで、**それを開いたトレーナーの権限で**別の API を叩けた
+ *    （トレーナーが全部の端末からログアウトされる）。サーバー側の同じ穴は 2026-10-31 に塞いだ（_shared/storagePath.ts）。
+ *    → まとめて `createSignedUrls(paths)` で頼む（パスは URL ではなく本文で送られる）。さらに「普通のパス」だけを頼む。
+ *       ついでに、写真の数だけ飛んでいた署名の問い合わせが1回になる。
+ *
+ * - 今までの行の image_url（1枚）に入っている公開 URL（http/https）は今まで通りそのまま出す
+ * - 🔴 新しい行の写真（image_urls）はパスだけ。URL が混ざっていても出さない（よその画像を読み込ませない）
+ * - 文章だけの記録（image_url = ''）は写真なし
  */
+
+// 制御文字・バックスラッシュ・%・?・#（URL の解析で化けるもの）
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f\\%?#]/;
+
+/** 署名を頼んでよい「普通のパス」か（段が空・. ・.. でない。化ける文字が無い。長すぎない） */
+export const isPlainStoragePath = (path: unknown): path is string =>
+  typeof path === "string" &&
+  path.length > 0 &&
+  path.length <= 512 &&
+  !UNSAFE_CHARS.test(path) &&
+  path.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+
+const isHttpUrl = (s: string): boolean => s.startsWith("http://") || s.startsWith("https://");
+
+export interface MealPhotoSource {
+  image_url: string | null;
+  image_urls?: string[] | null;
+}
+
+/** 食事の写真の一覧（表示する順）。URL はそのまま、パスは署名を頼む */
+export const mealPhotoSources = (meal: MealPhotoSource): { url?: string; path?: string }[] => {
+  const list = (meal.image_urls ?? []).filter((p): p is string => typeof p === "string" && p !== "");
+  if (list.length > 0) {
+    return [...new Set(list)].slice(0, MAX_MEAL_PHOTOS).map((p) => (isHttpUrl(p) ? {} : { path: p }));
+  }
+  if (!meal.image_url) return [];
+  return [isHttpUrl(meal.image_url) ? { url: meal.image_url } : { path: meal.image_url }];
+};
+
+const SIGN_CHUNK = 100;
+
+/** パスの署名をまとめて頼む（普通のパスだけ。署名できなかったものは入らない） */
+async function signMealPhotoPaths(paths: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths.filter(isPlainStoragePath))];
+  const out = new Map<string, string>();
+  for (let i = 0; i < unique.length; i += SIGN_CHUNK) {
+    const chunk = unique.slice(i, i + SIGN_CHUNK);
+    const { data, error } = await supabase.storage.from("meal-photos").createSignedUrls(chunk, 3600);
+    if (error || !data) {
+      console.error("Failed to create signed URLs for meal photos:", error);
+      continue;
+    }
+    for (const row of data) {
+      if (row.path && row.signedUrl && !row.error) out.set(row.path, row.signedUrl);
+    }
+  }
+  return out;
+}
+
+/** 1枚だけ（今まで通りの呼び方。中はまとめて頼む形） */
 export async function getMealPhotoUrl(imageUrl: string): Promise<string> {
   if (!imageUrl) return "";
-  // If it's already a full URL, return as-is (backward compat)
-  if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-    return imageUrl;
-  }
-
-  // Otherwise it's a storage path — create a signed URL (1 hour)
-  const { data, error } = await supabase.storage
-    .from("meal-photos")
-    .createSignedUrl(imageUrl, 3600);
-
-  if (error || !data?.signedUrl) {
-    console.error("Failed to create signed URL for meal photo:", error);
-    return imageUrl; // fallback
-  }
-
-  return data.signedUrl;
+  if (isHttpUrl(imageUrl)) return imageUrl;
+  return (await signMealPhotoPaths([imageUrl])).get(imageUrl) ?? "";
 }
 
 /**
- * Resolves multiple meal photo URLs in parallel.
- * resolved_image_url は1枚目（今まで通り）、resolved_image_urls は全部の写真（2026-12-02〜 最大10枚）。
+ * 食事の一覧の写真をまとめて URL にする。
+ * resolved_image_url は1枚目（今まで通り）、resolved_image_urls は出せる写真の全部（2026-12-02〜 最大10枚）。
  */
-export async function resolveMealPhotoUrls<T extends { image_url: string; image_urls?: string[] | null }>(
+export async function resolveMealPhotoUrls<T extends MealPhotoSource>(
   meals: T[]
 ): Promise<(T & { resolved_image_url: string; resolved_image_urls: string[] })[]> {
-  const results = await Promise.all(
-    meals.map(async (meal) => {
-      const urls = await Promise.all(mealPhotoPaths(meal).map(getMealPhotoUrl));
-      return {
-        ...meal,
-        resolved_image_url: urls[0] ?? "",
-        resolved_image_urls: urls,
-      };
-    })
-  );
-  return results;
+  const sources = meals.map(mealPhotoSources);
+  const signed = await signMealPhotoPaths(sources.flat().flatMap((s) => (s.path ? [s.path] : [])));
+  return meals.map((meal, i) => {
+    const urls = sources[i]
+      .map((s) => s.url ?? (s.path ? signed.get(s.path) : undefined))
+      .filter((u): u is string => !!u);
+    return { ...meal, resolved_image_url: urls[0] ?? "", resolved_image_urls: urls };
+  });
 }

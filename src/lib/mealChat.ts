@@ -70,17 +70,22 @@ export async function fetchMealChat(mealId: string): Promise<MealChatMessage[]> 
   return data.map((m) => ({ ...m, role: toRole(m.role) }));
 }
 
-/** 失敗した呼び出しの本文から、サーバーが返した code を読む（読めなければ "failed"） */
-const errorCodeOf = async (error: unknown): Promise<MealChatErrorCode> => {
+/** Edge Function の失敗（functions.invoke の error）の本文から、サーバーが返した code を読む。読めなければ null */
+export const readFunctionErrorCode = async (error: unknown): Promise<string | null> => {
   const ctx = (error as { context?: unknown } | null)?.context;
-  if (!ctx || typeof (ctx as { json?: unknown }).json !== "function") return "failed";
+  if (!ctx || typeof (ctx as { json?: unknown }).json !== "function") return null;
   try {
     const body = (await (ctx as { json: () => Promise<unknown> }).json()) as { code?: unknown } | null;
-    const code = body?.code;
-    return KNOWN_CODES.find((c) => c === code) ?? "failed";
+    return typeof body?.code === "string" ? body.code : null;
   } catch {
-    return "failed";
+    return null;
   }
+};
+
+/** 失敗した呼び出しの本文から、サーバーが返した code を読む（知らない code・読めなければ "failed"） */
+const errorCodeOf = async (error: unknown): Promise<MealChatErrorCode> => {
+  const code = await readFunctionErrorCode(error);
+  return KNOWN_CODES.find((c) => c === code) ?? "failed";
 };
 
 /** AI に送る。記録が直ったら meal に直した値が入る */
@@ -120,7 +125,10 @@ export const summarizeMealChats = (
   return result;
 };
 
-/** 自分の最近の会話のまとめ（一覧に「AIから質問があります」を出すため。直近30日・最大1000件） */
+/**
+ * 自分の最近の会話のまとめ（一覧に「AIから質問があります」を出すため。直近30日・最大1000件）。
+ * 新しい順に読んでから古い順に並べ直す（1000件で切れるのは古い会話の側。新しい食事の質問を落とさない）
+ */
 export async function fetchMyMealChatSummaries(userId: string, now = Date.now()): Promise<Map<string, MealChatSummary>> {
   const since = new Date(now - 30 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await supabase
@@ -128,8 +136,8 @@ export async function fetchMyMealChatSummaries(userId: string, now = Date.now())
     .select("meal_id, role, content, created_at")
     .eq("user_id", userId)
     .gte("created_at", since)
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
     .limit(1000);
   if (error || !data) return new Map();
-  return summarizeMealChats(data);
+  return summarizeMealChats([...data].reverse());
 }

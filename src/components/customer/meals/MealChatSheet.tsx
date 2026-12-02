@@ -18,10 +18,14 @@ import {
  *
  * 🔴 キーボード: 画面の下から出る板（Sheet）。高さは画面の 85%（% は今見えている画面の高さに付いてくる。
  *    iOS はキーボードが出ると WebView ごと縮む＝入力欄がキーボードのすぐ上に来る。mem/features/messaging.md）
+ *
+ * 🔴 呼ぶ側は `key={食事の id}` で作り直すこと（別の食事を開いたら、前の食事の会話・送信中・入力を持ち越さない。
+ *    以前は板を使い回していて、A の返事が B の会話に入り、A の文が B の入力欄に戻った＝レビューの指摘・2026-12-02）
  */
 interface MealChatSheetProps {
-  /** 話す食事。null なら閉じている */
+  /** 話す食事（閉じたあとも、閉じる動きのあいだは持っておく） */
   meal: { id: string; label: string } | null;
+  open: boolean;
   onClose: () => void;
   /** AI が記録を直した */
   onMealUpdated: (mealId: string, update: MealChatUpdate) => void;
@@ -38,24 +42,27 @@ const ERROR_KEYS: Record<MealChatErrorCode, string> = {
   failed: "meals.chat.failed",
 };
 
-export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged }: MealChatSheetProps) => {
+export const MealChatSheet = ({ meal, open, onClose, onMealUpdated, onMessagesChanged }: MealChatSheetProps) => {
   const { t } = useTranslation();
   const [messages, setMessages] = useState<MealChatMessage[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<MealChatMessage[]>([]);
   const mealId = meal?.id ?? null;
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   useEffect(() => {
     if (!mealId) return;
     let alive = true;
-    setMessages([]);
-    setInput("");
-    setLoading(true);
     fetchMealChat(mealId).then((rows) => {
       if (!alive) return;
-      setMessages(rows);
+      // 読み込みのあいだに送った発言があれば、後ろに残す
+      setMessages((cur) => [...rows, ...cur.filter((m) => m.id.startsWith("local-"))]);
       setLoading(false);
     });
     return () => { alive = false; };
@@ -67,7 +74,8 @@ export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged 
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, sending]);
 
-  const canSend = !!mealId && !sending && input.trim().length > 0;
+  // 会話を読み込んでいるあいだは送らない（読み込み前の空の会話に足して、これまでの会話が見えなくなるため）
+  const canSend = !!mealId && !loading && !sending && input.trim().length > 0;
 
   const send = async () => {
     if (!mealId || !canSend) return;
@@ -76,16 +84,15 @@ export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged 
     const mine: MealChatMessage = {
       id: `local-${now}`, meal_id: mealId, role: "user", content: text, updated_meal: false, created_at: now,
     };
-    const before = messages;
-    setMessages([...before, mine]);
+    setMessages((cur) => [...cur, mine]);
     setInput("");
     setSending(true);
     const res = await sendMealChat(mealId, text);
     setSending(false);
     // （=== false で見る。tsconfig.app.json は strict でないので !res.ok では型が絞れない）
     if (res.ok === false) {
-      // 送れなかった発言は消して、書いた文は入力欄に戻す（もう一度送れるように）
-      setMessages(before);
+      // 送れなかった発言は消して、書いた文は入力欄に戻す（もう一度送れるように。送っているあいだ入力欄は押せない）
+      setMessages((cur) => cur.filter((m) => m.id !== mine.id));
       setInput(text);
       toast.error(t(ERROR_KEYS[res.code]));
       return;
@@ -94,9 +101,8 @@ export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged 
       id: `local-${now}-ai`, meal_id: mealId, role: "assistant", content: res.reply,
       updated_meal: res.updated, created_at: new Date().toISOString(),
     };
-    const next = [...before, mine, reply];
-    setMessages(next);
-    onMessagesChanged(mealId, next);
+    setMessages((cur) => [...cur, reply]);
+    onMessagesChanged(mealId, [...messagesRef.current, reply]);
     if (res.updated && res.meal) {
       onMealUpdated(mealId, res.meal);
       toast.success(t("meals.chat.updatedToast"));
@@ -113,7 +119,7 @@ export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged 
   };
 
   return (
-    <Sheet open={!!meal} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Sheet open={open && !!meal} onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent
         side="bottom"
         className="h-[85%] p-0 gap-0 flex flex-col rounded-t-2xl sm:max-w-lg sm:mx-auto"
@@ -158,6 +164,7 @@ export const MealChatSheet = ({ meal, onClose, onMealUpdated, onMessagesChanged 
             placeholder={t("meals.chat.placeholder")}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            disabled={sending}
             className="flex-1 bg-secondary rounded-xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-accent/30 transition-all placeholder:text-muted-foreground resize-none overflow-y-auto"
             style={{ maxHeight: 120 }}
           />

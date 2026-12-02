@@ -778,7 +778,8 @@
       "deleteFailed": "削除に失敗しました",
       "datetimeChanged": "日時を変更しました",
       "datetimeChangeFailed": "日時の変更に失敗しました",
-      "textAnalyzing": "記録しました。AI分析中..."
+      "textAnalyzing": "記録しました。AI分析中...",
+      "analyzeLimit": "今日の分析の上限に達しました。時間をおいてもう一度記録してください"
     },
     "dummyFeedback": "AI分析に一時的に接続できませんでした。ダミーデータを表示しています。",
     "recordPhoto": "写真で記録",

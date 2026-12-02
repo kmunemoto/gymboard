@@ -26,6 +26,17 @@
 -- 4) delete_my_gym: meal_ai_messages を meals より先に消す（1回の定義に全テーブル。
 --    20261031090000 の定義に1行足しただけ。ほかは変えていない）
 --
+-- 5) meal_ai_usage ＋ reserve_meal_ai_call: AI を呼ぶ回数の上限（レビューの指摘・2026-12-02）
+--    🔴 AI を呼ぶ**前に**1回分を予約して数える（失敗した呼び出しも数える）。以前の案は「成功した会話の行」を
+--       数えていたので、わざと AI に読めない答えを返させると、数えられないまま何度でも AI の費用を使えた。
+--    🔴 同じお客様の予約は1本ずつ（pg_advisory_xact_lock）。同時に何本も送って、数をすり抜けさせない。
+--    🔴 食事への外部キーにしない。食事を消しても数が戻らないように（会話の行は食事と一緒に消える）。
+--    上限: 会話 = 1つの食事に20回・24時間に40回／分析 = 1つの食事に3回・24時間に30回。30日より前の記録は片付ける。
+--    呼べるのは Edge Function（service_role）だけ。表も service_role 専用（RLS 有効・ポリシー無し）。
+--
+-- 6) meal_ai_messages.before_update: AI が記録を直したとき、直す前の記録（数字・料理・アドバイス）を残す。
+--    おかしな直し方をされても戻せるように（画面にはまだ出していない）。
+--
 -- 見張り: src/test/mealPhotosTextChat.migration.test.ts
 -- ============================================================================
 
@@ -51,6 +62,8 @@ CREATE TABLE IF NOT EXISTS public.meal_ai_messages (
   content      text NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2000),
   -- この発言で AI が食事の記録（料理・数字）を直したか
   updated_meal boolean NOT NULL DEFAULT false,
+  -- 直す前の記録（calories / protein / fat / carbs / fiber / dishes / feedback）。updated_meal のときだけ
+  before_update jsonb,
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 
@@ -84,6 +97,64 @@ REVOKE ALL ON public.meal_ai_messages FROM anon;
 REVOKE ALL ON public.meal_ai_messages FROM authenticated;
 GRANT SELECT ON public.meal_ai_messages TO authenticated;
 GRANT ALL ON public.meal_ai_messages TO service_role;
+
+-- ---- 5) AI を呼ぶ回数の上限 ---------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.meal_ai_usage (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  -- 🔴 外部キーにしない（食事を消しても数が戻らないように）
+  meal_id    uuid NOT NULL,
+  kind       text NOT NULL CHECK (kind IN ('analyze', 'chat')),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS meal_ai_usage_user_idx ON public.meal_ai_usage (user_id, kind, created_at);
+CREATE INDEX IF NOT EXISTS meal_ai_usage_meal_idx ON public.meal_ai_usage (meal_id, kind);
+
+ALTER TABLE public.meal_ai_usage ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.meal_ai_usage FROM anon;
+REVOKE ALL ON public.meal_ai_usage FROM authenticated;
+GRANT ALL ON public.meal_ai_usage TO service_role;
+
+CREATE OR REPLACE FUNCTION public.reserve_meal_ai_call(_user_id uuid, _meal_id uuid, _kind text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_limit_meal int := CASE _kind WHEN 'chat' THEN 20 WHEN 'analyze' THEN 3 END;
+  v_limit_day  int := CASE _kind WHEN 'chat' THEN 40 WHEN 'analyze' THEN 30 END;
+  v_n          int;
+BEGIN
+  IF _user_id IS NULL OR _meal_id IS NULL OR v_limit_meal IS NULL THEN
+    RAISE EXCEPTION 'bad_request' USING ERRCODE = '22023';
+  END IF;
+
+  -- 同じお客様の予約は1本ずつ（同時に何本も送って、数をすり抜けさせない）
+  PERFORM pg_advisory_xact_lock(hashtextextended('meal_ai:' || _user_id::text, 0));
+
+  -- 30日より前の記録は数えないので片付ける
+  DELETE FROM public.meal_ai_usage WHERE user_id = _user_id AND created_at < now() - interval '30 days';
+
+  SELECT count(*) INTO v_n FROM public.meal_ai_usage
+   WHERE user_id = _user_id AND meal_id = _meal_id AND kind = _kind;
+  IF v_n >= v_limit_meal THEN
+    RETURN 'limit_meal';
+  END IF;
+
+  SELECT count(*) INTO v_n FROM public.meal_ai_usage
+   WHERE user_id = _user_id AND kind = _kind AND created_at > now() - interval '24 hours';
+  IF v_n >= v_limit_day THEN
+    RETURN 'limit_day';
+  END IF;
+
+  INSERT INTO public.meal_ai_usage (user_id, meal_id, kind) VALUES (_user_id, _meal_id, _kind);
+  RETURN 'ok';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.reserve_meal_ai_call(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reserve_meal_ai_call(uuid, uuid, text) TO service_role;
 
 -- ---- 4) delete_my_gym -----------------------------------------------------
 CREATE OR REPLACE FUNCTION public.delete_my_gym()

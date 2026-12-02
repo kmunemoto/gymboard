@@ -13,6 +13,7 @@
  *   5. 記録を消すとき1枚目しか Storage から消さない
  *   6. AI が記録を直したのに画面の数字が古いまま
  *   7. 送れなかった発言が消えて、書いた文も失われる
+ *   8. 🔴 別の食事の会話を開いたとき、前の食事の「考えています」・返事・入力が入り込む
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
@@ -101,7 +102,8 @@ vi.mock("@/integrations/supabase/client", () => ({
           db.uploads.push(p);
           return Promise.resolve({ error: null });
         },
-        createSignedUrl: (p: string) => Promise.resolve({ data: { signedUrl: `signed:${p}` }, error: null }),
+        createSignedUrls: (paths: string[]) =>
+          Promise.resolve({ data: paths.map((p) => ({ path: p, signedUrl: `signed:${p}`, error: null })), error: null }),
         remove: (paths: string[]) => {
           db.removed.push(paths);
           return Promise.resolve({ error: null });
@@ -182,8 +184,10 @@ describe("🔴 写真を何枚かまとめて（1回の食事として）", () =
     // 🔴 写真・文章は送らない（analyze-meal は行から読む）
     const [name, opts] = invoke.mock.calls[0] as [string, { body: Row }];
     expect(name).toBe("analyze-meal");
-    expect(Object.keys(opts.body).sort()).toEqual(["mealId", "mealTypeHint"]);
+    expect(Object.keys(opts.body).sort()).toEqual(["askQuestions", "mealId", "mealTypeHint"]);
     expect(opts.body.mealId).toBe("new-meal");
+    // AI の質問を会話に残してもらう（会話を見られる新しいアプリだけが送る）
+    expect(opts.body.askQuestions).toBe(true);
   });
 
   it("🔴 10枚まで。溢れた分は入れず、知らせる", async () => {
@@ -312,5 +316,50 @@ describe("🔴 AI と話す（詳しく伝える・質問に答える）", () =>
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.chat.limitDay")));
     expect(box).toHaveValue("これは何kcal？");
     expect(within(sheet).queryByText("これは何kcal？", { selector: "div" })).toBeNull();
+  });
+
+  it("🔴 別の食事を開いたら、前の食事の送信中・返事・入力を持ち込まない", async () => {
+    db.meals = [meal({ id: "A", meal_type: "昼食" }), meal({ id: "B", meal_type: "夕食", created_at: "2026-12-02T10:00:00Z" })];
+    let finishA: (v: unknown) => void = () => {};
+    invoke.mockImplementationOnce(() => new Promise((r) => { finishA = r; }));
+    render(<CustomerMeals />);
+    const openButtons = await screen.findAllByRole("button", { name: t("meals.chat.open") });
+    // 並びは新しい順（B が先）。A を開いて送る
+    fireEvent.click(openButtons[1]);
+    let sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(t("meals.chat.placeholder")), { target: { value: "Aの話" } });
+    await waitFor(() => expect(within(sheet).getByRole("button", { name: t("meals.chat.sendAria") })).toBeEnabled());
+    fireEvent.click(within(sheet).getByRole("button", { name: t("meals.chat.sendAria") }));
+    await within(sheet).findByText(t("meals.chat.thinking"));
+
+    // 閉じて B を開く
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: t("meals.chat.open") })[0]);
+    sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByText(t("meals.chat.thinking"))).toBeNull();
+    expect(within(sheet).queryByText("Aの話")).toBeNull();
+
+    // A の返事が後から届いても、B の会話には入らない
+    finishA({ data: { reply: "Aへの返事", updated: false, meal: null }, error: null });
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(sheet).queryByText("Aへの返事")).toBeNull();
+    expect(within(sheet).getByLabelText(t("meals.chat.placeholder"))).toHaveValue("");
+  });
+});
+
+describe("分析の回数の上限", () => {
+  it("🔴 上限に達したら、ダミーの数字を入れずに記録ごと取り消す（写真も片付ける）", async () => {
+    invoke.mockResolvedValue({ data: null, error: { context: { json: () => Promise.resolve({ code: "analyze_limit" }) } } });
+    render(<CustomerMeals />);
+    await screen.findByText(t("meals.empty"));
+    pickPhotos([file("a.jpg")]);
+    await screen.findByRole("dialog");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.toast.analyzeLimit")));
+    expect(db.deleted).toEqual(["new-meal"]);
+    expect(db.removed).toEqual([db.uploads]);
+    expect(db.updated).toEqual([]);
   });
 });

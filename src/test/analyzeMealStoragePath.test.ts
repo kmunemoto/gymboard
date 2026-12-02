@@ -89,15 +89,14 @@ describe("analyze-meal: 写真は行から読み、確かめてから署名す�
   const src = code("supabase/functions/analyze-meal/index.ts");
 
   it("🔴 リクエストの imageUrl を受け取らない", () => {
-    expect(src).toMatch(/const \{ mealId, mealTypeHint, quantityNote \} = await req\.json\(\);/);
+    expect(src).toMatch(/const \{ mealId, mealTypeHint, quantityNote, askQuestions \} = await req\.json\(\);/);
     expect(src).not.toMatch(/const \{[^}]*\bimageUrl\b[^}]*\} = await req\.json\(\)/);
   });
 
   it("写真の場所・文章は食事の行（image_urls / image_url / description）から読む", () => {
-    // 2026-12-02 から写真は1回の食事に最大10枚（image_urls）。今までの行は image_url の1枚
-    expect(src).toContain(
-      '.from("meals").select("id, user_id, tenant_id, image_url, image_urls, description").eq("id", mealId).maybeSingle();',
-    );
+    // 2026-12-02 から写真は1回の食事に最大10枚（image_urls）。今までの行は image_url の1枚。
+    // select("*") は、新しい列が DB に入る前に関数だけ先に出ても動くように
+    expect(src).toContain('.from("meals").select("*").eq("id", mealId).maybeSingle();');
     expect(src).toContain("const photoRefs = mealPhotoRefs(mealRow);");
     expect(src).toContain("const description = cleanMealText(mealRow.description, MAX_MEAL_DESCRIPTION);");
   });
@@ -126,6 +125,7 @@ describe("analyze-meal: 写真は行から読み、確かめてから署名す�
     const call = app.slice(app.indexOf('supabase.functions.invoke("analyze-meal"'));
     const body = call.slice(0, call.indexOf("});"));
     expect(body).toContain("mealId: newMeal.id");
+    expect(body).toContain("askQuestions: true");
     expect(body).not.toMatch(/imageUrl|quantityNote|description/);
     // 行は buildMealInsert で作る（image_url = 1枚目・image_urls = 全部・description = 文章）
     expect(app).toMatch(/const row = buildMealInsert\(\{ userId: user\.id, paths: uploaded, description \}\);/);

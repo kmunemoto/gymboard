@@ -40,15 +40,16 @@ const isHttpUrl = (s: string): boolean => s.startsWith("http://") || s.startsWit
  * - image_urls があればそれ（新しい行）。🔴 こちらは**パスだけ**。URL・空・文字列以外が混ざっていたら null（呼ぶ側が 400）
  * - 無ければ image_url（今までの1枚の行）。昔の行の公開 URL は今まで通りそのまま
  * - 文章だけの記録（image_url = ''）は空の配列
- * 上限（10枚）を超えた分は読まない
+ * 同じパスは1回だけ（同じ写真を10回並べて AI に10枚読ませない）。上限（10枚）を超えた分は読まない
  */
 export const mealPhotoRefs = (row: MealInputRow): MealPhotoRef[] | null => {
   const list = row.image_urls;
   if (Array.isArray(list) && list.length > 0) {
     const refs: MealPhotoRef[] = [];
-    for (const v of list.slice(0, MAX_MEAL_PHOTOS)) {
+    for (const v of list) {
       if (typeof v !== "string" || v === "" || isHttpUrl(v)) return null;
-      refs.push({ kind: "path", value: v });
+      if (refs.some((r) => r.value === v)) continue;
+      if (refs.length < MAX_MEAL_PHOTOS) refs.push({ kind: "path", value: v });
     }
     return refs;
   }
@@ -85,7 +86,8 @@ export const buildStage1System = (input: Stage1Input): string => {
     ? `
 【写真について】
 - 写真はありません。下の「お客様の説明」だけから、食べた料理と量を推定すること
-- 量が書かれていない料理は、日本の一般的な外食・家庭料理の一人前として見積もること`
+- 量が書かれていない料理は、日本の一般的な外食・家庭料理の一人前として見積もること
+- 「朝食抜き」のように何も食べていないと書かれているときだけ、dishes を空の配列にして nothing_eaten を true にすること`
     : photoCount > 1
       ? `
 【写真について】
@@ -120,9 +122,30 @@ export const buildStage1System = (input: Stage1Input): string => {
   "dishes": [
     { "name": "料理名", "weight_g": 推定グラム数, "ingredients": ["主な食材1", "食材2"] }
   ],
-  "unsure": ["${hasPhotos ? "写真" : "説明"}だけでは判断しきれなかった点（なければ空の配列）"]
+  "unsure": ["${hasPhotos ? "写真" : "説明"}だけでは判断しきれなかった点（なければ空の配列）"]${hasPhotos ? "" : `,
+  "nothing_eaten": false`}
 }`;
 };
+
+interface Stage1Parsed {
+  dishes?: unknown;
+  nothing_eaten?: unknown;
+}
+
+/**
+ * 1段目の答えを受け取るか。料理が1品以上あれば受け取る。
+ * 文章だけの記録で「何も食べていない」（nothing_eaten: true・料理が空）のときも受け取る（0kcal で記録する）。
+ * 写真があるのに料理が空なら受け取らない（予備のモデルで聞き直す）
+ */
+export const acceptStage1 = (parsed: Stage1Parsed | null, textOnly: boolean): boolean => {
+  if (!parsed || !Array.isArray(parsed.dishes)) return false;
+  if (parsed.dishes.length > 0) return true;
+  return textOnly && parsed.nothing_eaten === true;
+};
+
+/** 何も食べていない記録のアドバイス（0kcal で記録したことを伝える） */
+export const NOTHING_EATEN_FEEDBACK =
+  "食べたものが書かれていなかったので、0kcal で記録しました。食べたものがあれば「AIと話す」で教えてください。";
 
 /** 1段目のお客様側の文（写真の後ろに付ける） */
 export const stage1UserText = (photoCount: number): string =>

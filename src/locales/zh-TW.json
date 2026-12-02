@@ -778,7 +778,8 @@
       "deleteFailed": "刪除失敗",
       "datetimeChanged": "已變更日期與時間",
       "datetimeChangeFailed": "變更日期與時間失敗",
-      "textAnalyzing": "已記錄，AI分析中..."
+      "textAnalyzing": "已記錄，AI分析中...",
+      "analyzeLimit": "今天的分析次數已達上限，請稍後再記錄"
     },
     "dummyFeedback": "暫時無法連接 AI 分析。正在顯示範例資料。",
     "recordPhoto": "用照片記錄",

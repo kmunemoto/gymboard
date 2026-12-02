@@ -2,10 +2,15 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { isSafeOwnStoragePath } from "../_shared/storagePath.ts";
 import { MEAL_STAGE_TIMEOUTS, askWithFallback, type AiCaller } from "../_shared/mealAiModel.ts";
+import { callAI } from "../_shared/aiGateway.ts";
+import {
+  MAX_MEAL_DESCRIPTION, MAX_QUANTITY_NOTE, NOTHING_EATEN_FEEDBACK, acceptStage1, buildStage1System, buildStage2System,
+  cleanMealText, cleanQuestions, cleanUnsure, dishListText, mealPhotoRefs, questionsMessage, stage1UserText,
+} from "../_shared/mealInput.ts";
 
 // どの版が動いているかを外から確かめるための印（全部の応答に付く。中身は日付だけ）。
 // Edge Function は push でも Publish でも出ないので、デプロイの確認に使う（mem/ops/edge-function-deploy.md）。
-const BUILD = "2026-11-09-gemini-4-argon";
+const BUILD = "2026-12-02-meal-photos-text";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,29 +18,8 @@ const corsHeaders = {
   "x-gymboard-build": BUILD,
 };
 
-// AI を1回呼ぶ。モデルは _shared/mealAiModel.ts（主: 一番賢いモデル・予備: 速いモデル）が決める。
-// 時間切れは AbortController で切る（Edge Function 全体の時間に収めるため）。
-async function callAI(apiKey: string, messages: unknown[], model: string, timeoutMs: number) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, messages }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      throw Object.assign(new Error(`AI error ${res.status}: ${text}`), { status: res.status });
-    }
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content || "";
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
+// AI を1回呼ぶ（_shared/aiGateway.ts。時間切れは AbortController で切る）。
+// モデルは _shared/mealAiModel.ts（主: 一番賢いモデル・予備: 速いモデル）が決める。
 const caller = (apiKey: string, messages: unknown[]): AiCaller =>
   (model, timeoutMs) => callAI(apiKey, messages, model, timeoutMs);
 
@@ -71,9 +55,11 @@ serve(async (req) => {
     }
     const userId = userData.user.id;
 
-    // 🔴 imageUrl（リクエストの値）は使わない。写真は食事の行（meals.image_url）から読む（下の 🔴 参照）。
-    //    古いアプリも新しいアプリも、送ってくる imageUrl は meals.image_url と同じ値なので、動きは変わらない。
-    const { mealId, mealTypeHint, quantityNote } = await req.json();
+    // 🔴 imageUrl（リクエストの値）は使わない。写真・文章は食事の行（meals.image_urls / image_url / description）から読む
+    //    （下の 🔴 参照）。古いアプリが送ってくる imageUrl は meals.image_url と同じ値なので、無視しても動きは変わらない。
+    // askQuestions: 新しいアプリだけが true を送る。AI の質問（会話の最初の発言）は、会話を見られるアプリのときだけ残す
+    //    （古いアプリのお客様には見えず答えられない。トレーナーには答えの無い質問だけが並んでしまう）
+    const { mealId, mealTypeHint, quantityNote, askQuestions } = await req.json();
     if (!mealId) {
       return new Response(JSON.stringify({ error: "mealId required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -83,8 +69,9 @@ serve(async (req) => {
     const supabase = createClient(supabaseUrl, serviceKey);
 
     // ---- OWNERSHIP CHECK ----
+    // select("*"): 新しい列（image_urls・description）が DB に無い間に関数だけ先に出ても、今まで通り image_url で動く
     const { data: mealRow, error: mealErr } = await supabase
-      .from("meals").select("id, user_id, image_url").eq("id", mealId).maybeSingle();
+      .from("meals").select("*").eq("id", mealId).maybeSingle();
     if (mealErr || !mealRow) {
       return new Response(JSON.stringify({ error: "Meal not found" }), {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -99,113 +86,119 @@ serve(async (req) => {
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
-    // 写真の場所は食事の行から読む（リクエストの値は信じない）。
+    // ---- 回数の上限（AI を呼ぶ前に1回分を予約する。1つの食事に3回・24時間に30回）----
+    // 2026-12-02 から1回に写真を最大10枚送れるので、何度でも呼べないようにする（reserve_meal_ai_call）
+    const { data: quota, error: quotaErr } = await supabase.rpc("reserve_meal_ai_call", {
+      _user_id: userId, _meal_id: mealId, _kind: "analyze",
+    });
+    // 予約そのものが失敗したとき（DB に関数がまだ無い等）は、今まで通り分析する（上限は費用の守り。分析を止めない）
+    if (quotaErr) console.error("[analyze-meal] could not reserve AI quota:", quotaErr.message);
+    else if (quota !== "ok") {
+      return new Response(JSON.stringify({ error: "分析の回数の上限に達しました。しばらくしてからお試しください。", code: "analyze_limit" }), {
+        status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // 写真の場所は食事の行から読む（リクエストの値は信じない）。1回の食事に最大10枚（image_urls）。
     // 🔴 2026-10-31 の点検: 以前はリクエストの imageUrl をそのまま service_role の createSignedUrl に渡していた。
     //    storage-js はパスを文字列でつなぐだけなので、`../../../bucket/<バケット>/empty` を渡すと
     //    「バケットを空にする」API に service_role で届き、全部のジムの写真・チャットの添付を消せた
     //    （`../../../../../functions/v1/<名前>` なら service_role 専用の関数も起動できた）。
-    //    行の image_url も本人が書けるので、行の値も isSafeOwnStoragePath で確かめてから使う。
-    const imageUrl = typeof mealRow.image_url === "string" ? mealRow.image_url : "";
-    let resolvedImageUrl = imageUrl;
-    if (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://")) {
+    //    行の image_url・image_urls も本人が書けるので、1枚ずつ isSafeOwnStoragePath で確かめてから使う。
+    const photoRefs = mealPhotoRefs(mealRow);
+    if (photoRefs === null) {
+      return new Response(JSON.stringify({ error: "Invalid image path" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const resolvedImageUrls: string[] = [];
+    for (const ref of photoRefs) {
+      if (ref.kind === "url") {
+        // 昔の行（image_url に公開 URL）。今まで通りそのまま渡す
+        resolvedImageUrls.push(ref.value);
+        continue;
+      }
+      const imagePath = ref.value;
       // 本人のフォルダの中の普通のファイル名だけ（..・%・\・?・# を含むものは通さない）
-      if (!isSafeOwnStoragePath(imageUrl, userId)) {
+      if (!isSafeOwnStoragePath(imagePath, userId)) {
         return new Response(JSON.stringify({ error: "Invalid image path" }), {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
       const { data: signedData, error: signError } = await supabase.storage
-        .from("meal-photos").createSignedUrl(imageUrl, 600);
+        .from("meal-photos").createSignedUrl(imagePath, 600);
       if (signError || !signedData?.signedUrl) {
         console.error("Failed to create signed URL:", signError);
         throw new Error("Could not access uploaded image");
       }
-      resolvedImageUrl = signedData.signedUrl;
+      resolvedImageUrls.push(signedData.signedUrl);
     }
 
-    let extraContext = "";
-    if (mealTypeHint) extraContext += `\nユーザーの申告：この食事は「${mealTypeHint}」です。`;
-    if (quantityNote) extraContext += `\n量の補足情報：「${quantityNote}」`;
+    // お客様が書いた食事の内容（文章だけの記録・写真への補足）。これも行から読む
+    const description = cleanMealText(mealRow.description, MAX_MEAL_DESCRIPTION);
+    // 古いアプリの「量の補足」（リクエストの値。短く切ってから使う）
+    const note = cleanMealText(quantityNote, MAX_QUANTITY_NOTE);
+    const typeHint = cleanMealText(mealTypeHint, 10);
 
-    const stage1System = `あなたは日本の食事写真を分析する専門家です。写真に映っているすべての料理と食材を正確に特定してください。
+    if (resolvedImageUrls.length === 0 && !description) {
+      return new Response(JSON.stringify({ error: "写真か食事の内容が必要です" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-【ルール】
-- 料理名は具体的に書くこと（×「炒め物」→ ○「豚肉とキャベツの野菜炒め」）
-- 器のサイズから量を推定すること（茶碗1杯のご飯=約150g、味噌汁椀1杯=約200ml）
-- 調味料・油も考慮すること（炒め物には油約大さじ1=12g等）
-- ソース・ドレッシング・マヨネーズなどの付属調味料も含めること
-- 日本の一般的な外食・家庭料理の一人前サイズを基準にすること
-- 見落としがないよう、メインのおかず・副菜・汁物・主食・飲み物すべてリストアップすること${extraContext}
+    const textOnly = resolvedImageUrls.length === 0;
+    const stage1System = buildStage1System({
+      photoCount: resolvedImageUrls.length, description, quantityNote: note, mealTypeHint: typeHint,
+    });
 
-以下のJSON形式で回答してください（JSON以外のテキストは不要）：
-{
-  "dishes": [
-    { "name": "料理名", "weight_g": 推定グラム数, "ingredients": ["主な食材1", "食材2"] }
-  ]
-}`;
-
-    // 1段目: 写真から料理を特定する（主のモデルで読めなければ予備で聞き直す）
+    // 1段目: 写真（何枚でもまとめて）・文章から料理を特定する（主のモデルで読めなければ予備で聞き直す）
     const stage1 = await askWithFallback(
       caller(LOVABLE_API_KEY, [
         { role: "system", content: stage1System },
         { role: "user", content: [
-          { type: "image_url", image_url: { url: resolvedImageUrl, detail: "high" } },
-          { type: "text", text: "この食事の写真に映っているすべての料理を特定してください。" },
+          ...resolvedImageUrls.map((url) => ({ type: "image_url", image_url: { url, detail: "high" } })),
+          { type: "text", text: stage1UserText(resolvedImageUrls.length) },
         ]},
       ]),
       (text) => {
         let parsed;
         try { parsed = parseJson(text); } catch { parsed = null; }
-        return parsed?.dishes?.length ? parsed : null;
+        return acceptStage1(parsed, textOnly) ? parsed : null;
       },
       MEAL_STAGE_TIMEOUTS.dishes,
       logFallback("stage1"),
     );
     const stage1Result = stage1.result;
 
-    if (!stage1Result?.dishes?.length) {
+    if (!stage1Result) {
       console.error("Stage 1 failed:", stage1.raw);
       return new Response(JSON.stringify({ error: "料理の特定に失敗しました。もう一度お試しください。" }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const dishList = stage1Result.dishes.map((d: { name: string; weight_g: number; ingredients: string[] }, i: number) =>
-      `${i + 1}. ${d.name}（${d.weight_g}g）- 食材: ${d.ingredients.join("、")}`
-    ).join("\n");
+    // 文章だけの記録で「何も食べていない」（朝食抜き など）: 0kcal で記録する（2段目は呼ばない）
+    if (stage1Result.dishes.length === 0) {
+      const zero = { calories: 0, protein: 0, fat: 0, carbs: 0, fiber: 0 };
+      const { error: zeroErr } = await supabase.from("meals").update({
+        ...zero, meal_type: typeHint || "食事", feedback: NOTHING_EATEN_FEEDBACK, dishes: [], analyzed: true,
+      }).eq("id", mealId).eq("user_id", userId);
+      if (zeroErr) throw new Error("Database update failed");
+      console.log(`[analyze-meal] models stage1=${stage1.model} nothing eaten`);
+      return new Response(JSON.stringify({
+        success: true, analysis: { ...zero, meal_type: typeHint || "食事", dishes: [], feedback: NOTHING_EATEN_FEEDBACK, questions: [] },
+        models: { dishes: stage1.model, nutrition: null },
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
-    const mealTypeInstruction = mealTypeHint
-      ? `\nユーザー申告の食事タイプ: ${mealTypeHint}（この情報を meal_type に使用してください）` : "";
+    const stage2System = buildStage2System({
+      dishList: dishListText(stage1Result.dishes),
+      mealTypeHint: typeHint,
+      unsure: cleanUnsure(stage1Result.unsure),
+      textOnly,
+    });
 
-    const stage2System = `あなたは管理栄養士です。以下の食事内容の栄養素を、日本食品標準成分表2020年版（八訂）に基づいて正確に計算してください。
-
-【食事内容】
-${dishList}
-${mealTypeInstruction}
-
-【計算ルール】
-- 各料理について食材ごとに栄養素を計算し、合算すること
-- 調理による栄養素の変化を考慮すること（揚げ物の吸油率10-15%、茹で野菜のビタミン損失等）
-- カロリーはアトウォーター係数（タンパク質4kcal/g、脂質9kcal/g、炭水化物4kcal/g）で検算すること
-- 推定値に自信がない場合は、少し多めに見積もること（ダイエット目的のユーザーが多いため）
-- 調味料（醤油・砂糖・みりん・油・マヨネーズ等）の栄養素も必ず加算すること
-
-【アドバイスのルール（250文字以内）】
-- 良い点を1つ、改善点を1〜2つ、具体的な代替案とセットで提示
-- 代替案は入手しやすい日本の食材で提案（例：「フランクフルトを鶏むね肉のグリルに置き換えると脂質が約15g減らせます」）
-- PFCバランスの偏りがあれば具体的な数値で指摘
-- 4文以内に簡潔にまとめる
-
-以下のJSON形式のみで回答（JSON以外のテキストは不要）：
-{
-  "dishes": [
-    { "name": "料理名", "weight_g": グラム(整数), "calories": kcal(整数), "protein": g(小数点1桁), "fat": g(小数点1桁), "carbs": g(小数点1桁), "fiber": g(小数点1桁) }
-  ],
-  "total": { "meal_type": "朝食 or 昼食 or 夕食 or 間食", "calories": 合計kcal(整数), "protein": g(小数点1桁), "fat": g(小数点1桁), "carbs": g(小数点1桁), "fiber": g(小数点1桁) },
-  "feedback": "アドバイステキスト"
-}`;
-
-    // 2段目: 栄養の計算とアドバイス（同じく、読めなければ予備で聞き直す）
+    // 2段目: 栄養の計算・アドバイス・お客様への質問（同じく、読めなければ予備で聞き直す）
     const stage2 = await askWithFallback(
       caller(LOVABLE_API_KEY, [
         { role: "system", content: stage2System },
@@ -218,7 +211,7 @@ ${mealTypeInstruction}
       logFallback("stage2"),
     );
     const analysis = stage2.result;
-    console.log(`[analyze-meal] models stage1=${stage1.model} stage2=${stage2.model}`);
+    console.log(`[analyze-meal] models stage1=${stage1.model} stage2=${stage2.model} photos=${resolvedImageUrls.length}`);
 
     if (!analysis) {
       console.error("Stage 2 failed:", stage2.raw);
@@ -229,12 +222,13 @@ ${mealTypeInstruction}
 
     const total = analysis.total || analysis;
     const dishes = analysis.dishes || null;
+    const questions = cleanQuestions(analysis.questions);
 
     // Update meal — scoped to verified owner
     const { error: updateError } = await supabase
       .from("meals")
       .update({
-        meal_type: total.meal_type || mealTypeHint || "食事",
+        meal_type: total.meal_type || typeHint || "食事",
         calories: total.calories || 0,
         protein: total.protein || 0,
         fat: total.fat || 0,
@@ -252,8 +246,22 @@ ${mealTypeInstruction}
       throw new Error("Database update failed");
     }
 
+    // 記録を正確にするための AI からの質問を、会話（meal_ai_messages）の最初の発言として残す。
+    // 失敗しても分析の結果は返す（会話は無くても記録は使える）。もう会話がある食事には足さない（呼び直しで重ねない）
+    const ask = askQuestions === true ? questionsMessage(questions) : null;
+    if (ask && mealRow.tenant_id) {
+      const { count } = await supabase
+        .from("meal_ai_messages").select("id", { count: "exact", head: true }).eq("meal_id", mealId);
+      if (!count) {
+        const { error: askError } = await supabase.from("meal_ai_messages").insert({
+          meal_id: mealId, user_id: userId, tenant_id: mealRow.tenant_id, role: "assistant", content: ask,
+        });
+        if (askError) console.error("[analyze-meal] could not save questions:", askError.message);
+      }
+    }
+
     // models: どちらのモデルが答えたか（画面は使わない。確かめ用）
-    return new Response(JSON.stringify({ success: true, analysis: { ...total, dishes, feedback: analysis.feedback }, models: { dishes: stage1.model, nutrition: stage2.model } }), {
+    return new Response(JSON.stringify({ success: true, analysis: { ...total, dishes, feedback: analysis.feedback, questions }, models: { dishes: stage1.model, nutrition: stage2.model } }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e: unknown) {

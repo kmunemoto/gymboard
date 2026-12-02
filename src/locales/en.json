@@ -733,10 +733,10 @@
   },
   "meals": {
     "title": "Meal Tracking",
-    "subtitle": "Just take a photo and AI analyzes it automatically",
+    "subtitle": "AI analyzes your meals from photos or text",
     "analyzing": "Analyzing...",
     "addPhoto": "Add photo",
-    "empty": "Take a photo of your meal to start tracking",
+    "empty": "Start logging your meals with a photo or a short description",
     "totalCalories": "Total calories",
     "pfcGoal": "Goal {{pct}}%",
     "actualBalance": "Actual balance",
@@ -756,16 +756,12 @@
       "fiber": "Fiber"
     },
     "uploadDialog": {
-      "title": "Meal info (optional)",
       "mealType": "Meal type",
-      "quantityLabel": "Quantity note (optional)",
-      "quantityPlaceholder": "e.g. large portion, left half, 2 servings",
-      "quantityHint": "Adding this improves AI estimation accuracy",
       "startAnalysis": "Start analysis"
     },
     "deleteDialog": {
       "title": "Delete this meal record?",
-      "description": "Once deleted, it cannot be undone. The photo and analysis data will be permanently deleted.",
+      "description": "This can't be undone. The photos, analysis and AI conversation will be permanently deleted.",
       "confirm": "Delete"
     },
     "editDateDialog": {
@@ -781,9 +777,50 @@
       "deleted": "Meal record deleted",
       "deleteFailed": "Failed to delete",
       "datetimeChanged": "Date & time changed",
-      "datetimeChangeFailed": "Failed to change date & time"
+      "datetimeChangeFailed": "Failed to change date & time",
+      "textAnalyzing": "Saved. AI is analyzing...",
+      "analyzeLimit": "You've reached today's analysis limit. Please try again later"
     },
-    "dummyFeedback": "Couldn't connect to AI analysis temporarily. Showing sample data."
+    "dummyFeedback": "Couldn't connect to AI analysis temporarily. Showing sample data.",
+    "recordPhoto": "Add photos",
+    "recordText": "Describe in text",
+    "photoCount": "{{count}} photos",
+    "textOnlyLabel": "Text entry",
+    "memoLabel": "Note",
+    "mealPhotoNumberAlt": "Meal photo ({{n}}/{{count}})",
+    "composer": {
+      "titlePhotos": "Meal details",
+      "titleText": "Describe your meal",
+      "photos": "Photos ({{count}}/{{max}})",
+      "addMore": "Add",
+      "removePhotoAria": "Remove this photo",
+      "photosHint": "Send up to {{max}} photos for a course meal. They are analyzed together as one meal.",
+      "noteLabel": "Details (optional)",
+      "notePlaceholder": "e.g. large rice, half the dressing",
+      "textLabel": "What you ate",
+      "textPlaceholder": "e.g. soy sauce ramen, 6 gyoza, 1 beer",
+      "textHint": "Adding amounts and seasoning makes the AI estimate more accurate",
+      "needContent": "Choose a photo or describe what you ate",
+      "tooManyPhotos": "Up to {{max}} photos ({{count}} not added)"
+    },
+    "chat": {
+      "open": "Chat with AI",
+      "openWithCount": "Chat with AI ({{count}})",
+      "answer": "Answer the AI",
+      "questionFromAi": "The AI has a question",
+      "title": "Chat with AI",
+      "staffNote": "Your trainer can also see this conversation",
+      "intro": "Tell the AI about amounts, seasoning or leftovers and it will correct the record. You can also ask anything about nutrition.",
+      "placeholder": "e.g. I left half of the rice",
+      "sendAria": "Send",
+      "thinking": "The AI is thinking…",
+      "updatedToast": "The AI updated your record",
+      "limitMeal": "You've reached the chat limit for this meal",
+      "limitDay": "You've reached today's AI chat limit. Please try again tomorrow",
+      "busy": "The AI is busy. Please try again shortly",
+      "notAnalyzed": "Please wait until the analysis is finished",
+      "failed": "Couldn't send. Please try again"
+    }
   },
   "posture": {
     "title": "Posture & Body Type Analysis",
@@ -1715,7 +1752,11 @@
     "monthlyPrice": "Monthly: ¥{{price}}",
     "loadLastMenu": "Load last session's menu",
     "lastMenuLoaded": "Loaded the menu from {{date}}",
-    "prevHint": "Last {{date}}: {{weight}}kg × {{reps}} reps · {{sets}} sets"
+    "prevHint": "Last {{date}}: {{weight}}kg × {{reps}} reps · {{sets}} sets",
+    "mealTextOnly": "Text entry",
+    "mealMemo": "Client's note",
+    "mealChatShow": "View AI conversation",
+    "mealChatEmpty": "No AI conversation yet"
   },
   "auth": {
     "appTitle": "{{brandEn}}",
@@ -3156,5 +3197,11 @@
     "trialSave": "Save",
     "trialSaved": "Saved the trial booking page settings",
     "trialSaveFailed": "Could not save"
+  },
+  "mealChat": {
+    "you": "You",
+    "customer": "Client",
+    "ai": "AI",
+    "updated": "Record updated"
   }
 }

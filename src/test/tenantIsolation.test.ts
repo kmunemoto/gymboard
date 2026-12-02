@@ -48,6 +48,7 @@ const CUSTOMER_DATA_TABLES = [
   "bookings",
   "counseling_responses",
   "exercises",
+  "meal_ai_messages", // 2026-12-02 食事ごとの AI との会話
   "meals",
   "messages",
   "monthly_reports",

@@ -28,6 +28,13 @@ type Filter = (row: Row) => boolean;
 const tables = buildDevFixtures();
 const rowsOf = (table: string): Row[] => (tables[table] ??= []);
 
+/** パスから色を決めた板の画像（data URL）。ダミーの写真として使う */
+const placeholderPhoto = (path: string): string => {
+  const hue = [...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="hsl(${hue},55%,62%)"/><circle cx="400" cy="300" r="170" fill="hsl(${(hue + 40) % 360},60%,80%)"/></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
 const clone = <T>(v: T): T => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const uuid = () => `dev-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 
@@ -344,6 +351,10 @@ export function createFixtureClient() {
         upload: () => Promise.resolve({ data: { path: "dev/placeholder.png" }, error: null }),
         remove: () => Promise.resolve({ data: [], error: null }),
         getPublicUrl: (path: string) => ({ data: { publicUrl: `/${path}` } }),
+        // 食事の写真など: パスごとに色の違う板（写真の代わり）を返す。食事の写真はまとめて頼む（src/lib/mealPhotoUrl.ts）
+        createSignedUrl: (path: string) => Promise.resolve({ data: { signedUrl: placeholderPhoto(path) }, error: null }),
+        createSignedUrls: (paths: string[]) =>
+          Promise.resolve({ data: paths.map((path) => ({ path, signedUrl: placeholderPhoto(path), error: null })), error: null }),
       }),
     },
     auth: {

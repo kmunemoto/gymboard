@@ -1,5 +1,9 @@
 # 食事の写真の AI 分析（analyze-meal）のモデル（2026-11-09）
 
+> 2026-12-02 から、写真を何枚かまとめて・文章だけでも分析し、食事ごとに AI と会話できる（meal-chat）。
+> 同じモデル・同じ聞き直しを使う。詳細は `mem/features/meal-photos-text-chat.md`。
+> AI の呼び出しは `_shared/aiGateway.ts` に移した。デプロイの印は `2026-12-02-meal-photos-text`。
+
 宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」。
 
 ## いまの形
@@ -73,7 +77,7 @@ C ビッグマック（Big Mac hamburger）／D 醤油ラーメン（Shoyu Ramen
 
 ## 確かめ方
 
-- デプロイ: 応答の `x-gymboard-build` が `2026-11-09-gemini-4-argon` か（Edge Function は push でも Publish でも出ない。
+- デプロイ: 応答の `x-gymboard-build` が `2026-12-02-meal-photos-text` か（2026-11-09〜12-01 は `2026-11-09-gemini-4-argon`）（Edge Function は push でも Publish でも出ない。
   `mem/ops/edge-function-deploy.md`）
 - どちらのモデルが答えたか: 成功時の応答に `models: { dishes, nutrition }`、Edge Function のログに
   `[analyze-meal] models stage1=… stage2=…`。予備に落ちたときは `[analyze-meal] stageN: …で聞き直します`

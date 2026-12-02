@@ -351,8 +351,10 @@ export function createFixtureClient() {
         upload: () => Promise.resolve({ data: { path: "dev/placeholder.png" }, error: null }),
         remove: () => Promise.resolve({ data: [], error: null }),
         getPublicUrl: (path: string) => ({ data: { publicUrl: `/${path}` } }),
-        // 食事の写真など: パスごとに色の違う板（写真の代わり）を返す
+        // 食事の写真など: パスごとに色の違う板（写真の代わり）を返す。食事の写真はまとめて頼む（src/lib/mealPhotoUrl.ts）
         createSignedUrl: (path: string) => Promise.resolve({ data: { signedUrl: placeholderPhoto(path) }, error: null }),
+        createSignedUrls: (paths: string[]) =>
+          Promise.resolve({ data: paths.map((path) => ({ path, signedUrl: placeholderPhoto(path), error: null })), error: null }),
       }),
     },
     auth: {

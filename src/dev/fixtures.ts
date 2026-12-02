@@ -374,5 +374,73 @@ export function buildDevFixtures(): Record<string, Record<string, unknown>[]> {
         updated_at: now,
       },
     ],
+    // 食事（2026-12-02〜 写真を何枚かまとめて・文章だけ・AI との会話）。写真は fixtureClient の createSignedUrl が色の板を返す
+    ...devMealFixtures(),
+  };
+}
+
+/** お客様（田中 花子）の食事: コース料理（写真4枚・AI の質問あり）／文章だけ（会話で直した）／写真1枚とメモ */
+function devMealFixtures(): Record<string, Record<string, unknown>[]> {
+  const at = (daysAgo: number, hour: number) => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - daysAgo);
+    d.setUTCHours(hour - 9, 0, 0, 0); // 日本時間の hour 時
+    return d.toISOString();
+  };
+  const photo = (meal: number, n: number) => `${DEV_CUSTOMER_ID}/1790000000000-${n}-meal${meal}.jpg`;
+  const base = { user_id: DEV_CUSTOMER_ID, tenant_id: DEV_TENANT_ID, analyzed: true };
+  const dish = (name: string, weight_g: number, calories: number, protein: number, fat: number, carbs: number, fiber: number) =>
+    ({ name, weight_g, calories, protein, fat, carbs, fiber });
+  return {
+    meals: [
+      {
+        ...base, id: "00000000-0000-4000-8000-00000000me01", meal_type: "夕食", created_at: at(0, 19),
+        image_url: photo(1, 0), image_urls: [0, 1, 2, 3].map((n) => photo(1, n)), description: null,
+        calories: 1180, protein: 52.4, fat: 48.1, carbs: 118.6, fiber: 7.2,
+        dishes: [
+          dish("前菜の盛り合わせ（生ハム・カプレーゼ）", 120, 260, 14.2, 18.5, 6.1, 1.2),
+          dish("ポタージュ", 150, 160, 3.8, 9.6, 14.2, 1.5),
+          dish("牛フィレ肉のステーキ（赤ワインソース）", 150, 420, 31.0, 24.0, 8.3, 0.8),
+          dish("パン（バター付き）", 60, 210, 4.6, 6.0, 30.0, 1.4),
+          dish("デザート（チョコレートケーキ）", 80, 130, 1.8, 6.0, 60.0, 2.3),
+        ],
+        feedback: "メインの牛フィレ肉でタンパク質がしっかり取れています。パンとデザートで糖質と脂質が多めなので、パンを1つにすると約100kcal減らせます。",
+      },
+      {
+        ...base, id: "00000000-0000-4000-8000-00000000me02", meal_type: "朝食", created_at: at(0, 8),
+        image_url: "", image_urls: null, description: "トースト1枚（バター）、ゆで卵2個、ブラックコーヒー",
+        calories: 380, protein: 18.9, fat: 19.2, carbs: 30.4, fiber: 1.6,
+        dishes: [
+          dish("トースト（6枚切り1枚）", 60, 150, 5.3, 2.5, 26.6, 1.4),
+          dish("バター", 8, 60, 0.0, 6.5, 0.0, 0.0),
+          dish("ゆで卵", 100, 160, 12.9, 10.0, 0.3, 0.0),
+          dish("ブラックコーヒー", 150, 10, 0.3, 0.0, 1.0, 0.0),
+        ],
+        feedback: "ゆで卵でタンパク質が取れていて良い朝食です。サラダやバナナを足すと食物繊維とビタミンが補えます。",
+      },
+      {
+        ...base, id: "00000000-0000-4000-8000-00000000me03", meal_type: "昼食", created_at: at(1, 12),
+        image_url: photo(3, 0), image_urls: null, description: "ご飯は半分残しました",
+        calories: 610, protein: 28.5, fat: 22.0, carbs: 70.3, fiber: 3.1, dishes: null,
+        feedback: "鶏の照り焼きでタンパク質が取れています。味噌汁の具に野菜を足すとさらに良くなります。",
+      },
+    ],
+    meal_ai_messages: [
+      {
+        id: "00000000-0000-4000-8000-00000000mc01", meal_id: "00000000-0000-4000-8000-00000000me01",
+        user_id: DEV_CUSTOMER_ID, tenant_id: DEV_TENANT_ID, role: "assistant", updated_meal: false, created_at: at(0, 19),
+        content: "より正確に記録するために、よければ教えてください。\n・パンはいくつ食べましたか？\n・ステーキのソースは全部かけましたか？",
+      },
+      {
+        id: "00000000-0000-4000-8000-00000000mc02", meal_id: "00000000-0000-4000-8000-00000000me02",
+        user_id: DEV_CUSTOMER_ID, tenant_id: DEV_TENANT_ID, role: "user", updated_meal: false, created_at: at(0, 9),
+        content: "ゆで卵は1個でした",
+      },
+      {
+        id: "00000000-0000-4000-8000-00000000mc03", meal_id: "00000000-0000-4000-8000-00000000me02",
+        user_id: DEV_CUSTOMER_ID, tenant_id: DEV_TENANT_ID, role: "assistant", updated_meal: true, created_at: at(0, 9),
+        content: "ありがとうございます。ゆで卵を1個に直しました（合計 380kcal → 300kcal）。タンパク質が少し減ったので、ヨーグルトを足すのもおすすめです。",
+      },
+    ],
   };
 }

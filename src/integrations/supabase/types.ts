@@ -1162,18 +1162,68 @@ export type Database = {
         }
         Relationships: []
       }
+      meal_ai_messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          meal_id: string
+          role: string
+          tenant_id: string
+          updated_meal: boolean
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          meal_id: string
+          role: string
+          tenant_id: string
+          updated_meal?: boolean
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          meal_id?: string
+          role?: string
+          tenant_id?: string
+          updated_meal?: boolean
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meal_ai_messages_meal_id_fkey"
+            columns: ["meal_id"]
+            isOneToOne: false
+            referencedRelation: "meals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meal_ai_messages_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       meals: {
         Row: {
           analyzed: boolean
           calories: number | null
           carbs: number | null
           created_at: string
+          description: string | null
           dishes: Json | null
           fat: number | null
           feedback: string | null
           fiber: number | null
           id: string
           image_url: string
+          image_urls: string[] | null
           meal_type: string
           protein: number | null
           tenant_id: string | null
@@ -1184,12 +1234,14 @@ export type Database = {
           calories?: number | null
           carbs?: number | null
           created_at?: string
+          description?: string | null
           dishes?: Json | null
           fat?: number | null
           feedback?: string | null
           fiber?: number | null
           id?: string
           image_url: string
+          image_urls?: string[] | null
           meal_type?: string
           protein?: number | null
           tenant_id?: string | null
@@ -1200,12 +1252,14 @@ export type Database = {
           calories?: number | null
           carbs?: number | null
           created_at?: string
+          description?: string | null
           dishes?: Json | null
           fat?: number | null
           feedback?: string | null
           fiber?: number | null
           id?: string
           image_url?: string
+          image_urls?: string[] | null
           meal_type?: string
           protein?: number | null
           tenant_id?: string | null

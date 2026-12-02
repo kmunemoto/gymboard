@@ -1,4 +1,5 @@
 // 食事の写真の分析（analyze-meal）に使う AI のモデルと、失敗したときの聞き直し（2026-11-09）。
+// 2026-12-02 から、食事ごとの AI との会話（meal-chat）も同じモデル・同じ聞き直しを使う。
 //
 // 宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」。
 //
@@ -30,6 +31,8 @@ export const MEAL_STAGE_TIMEOUTS = {
   dishes: { primary: 50_000, fallback: 25_000 },
   /** 2段目（栄養の計算とアドバイス） */
   nutrition: { primary: 40_000, fallback: 25_000 },
+  /** 食事の会話（meal-chat。別の関数なので、上の2段とは別に約150秒に収まればよい。最悪 65秒） */
+  chat: { primary: 40_000, fallback: 25_000 },
 } as const;
 
 /** AI を1回呼ぶ（モデル・時間切れまでのミリ秒）。答えの本文を返す。失敗は status つきの Error で投げる */

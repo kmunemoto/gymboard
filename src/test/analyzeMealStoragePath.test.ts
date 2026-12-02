@@ -93,25 +93,43 @@ describe("analyze-meal: 写真は行から読み、確かめてから署名す�
     expect(src).not.toMatch(/const \{[^}]*\bimageUrl\b[^}]*\} = await req\.json\(\)/);
   });
 
-  it("写真の場所は食事の行（image_url）から読む", () => {
-    expect(src).toContain('.from("meals").select("id, user_id, image_url").eq("id", mealId).maybeSingle();');
-    expect(src).toContain('const imageUrl = typeof mealRow.image_url === "string" ? mealRow.image_url : "";');
+  it("写真の場所・文章は食事の行（image_urls / image_url / description）から読む", () => {
+    // 2026-12-02 から写真は1回の食事に最大10枚（image_urls）。今までの行は image_url の1枚
+    expect(src).toContain(
+      '.from("meals").select("id, user_id, tenant_id, image_url, image_urls, description").eq("id", mealId).maybeSingle();',
+    );
+    expect(src).toContain("const photoRefs = mealPhotoRefs(mealRow);");
+    expect(src).toContain("const description = cleanMealText(mealRow.description, MAX_MEAL_DESCRIPTION);");
   });
 
-  it("🔴 署名の前に、本人のフォルダの普通のパスかを確かめる", () => {
-    const checkAt = src.indexOf("if (!isSafeOwnStoragePath(imageUrl, userId)) {");
-    const signAt = src.indexOf('.createSignedUrl(imageUrl, 600)');
+  it("🔴 署名の前に、1枚ずつ本人のフォルダの普通のパスかを確かめる", () => {
+    const checkAt = src.indexOf("if (!isSafeOwnStoragePath(imagePath, userId)) {");
+    const signAt = src.indexOf(".createSignedUrl(imagePath, 600)");
     expect(checkAt).toBeGreaterThan(-1);
     expect(signAt).toBeGreaterThan(-1);
     expect(checkAt).toBeLessThan(signAt);
-    // 持ち主の確認（mealId の行が本人のもの）より後
+    // 持ち主の確認（mealId の行が本人のもの）より後・写真の一覧を作るより後
     expect(src.indexOf("if (mealRow.user_id !== userId) {")).toBeLessThan(checkAt);
+    expect(src.indexOf("const photoRefs = mealPhotoRefs(mealRow);")).toBeLessThan(checkAt);
+    // 署名は1か所だけ（確かめずに署名する別の道を作らない）
+    expect(src.match(/\.createSignedUrl\(/g)?.length).toBe(1);
   });
 
-  it("アプリは、行の image_url と同じ値を送っている（引数を無視しても動きは変わらない）", () => {
+  it("🔴 行の写真の一覧が読めない（URL・空・文字列以外が混ざる）ときは 400 で止める", () => {
+    const at = src.indexOf("if (photoRefs === null) {");
+    expect(at).toBeGreaterThan(-1);
+    expect(src.slice(at, at + 200)).toContain('"Invalid image path"');
+  });
+
+  it("アプリは写真・文章を analyze-meal に送らない（食事の行に入れて、mealId だけ渡す）", () => {
     const app = readFileSync("src/components/customer/CustomerMeals.tsx", "utf8");
-    expect(app).toMatch(/\.insert\(withTenant\(\{ image_url: storagePath, user_id: user\?\.id \}/);
-    expect(app).toMatch(/imageUrl: storagePath,/);
+    const call = app.slice(app.indexOf('supabase.functions.invoke("analyze-meal"'));
+    const body = call.slice(0, call.indexOf("});"));
+    expect(body).toContain("mealId: newMeal.id");
+    expect(body).not.toMatch(/imageUrl|quantityNote|description/);
+    // 行は buildMealInsert で作る（image_url = 1枚目・image_urls = 全部・description = 文章）
+    expect(app).toMatch(/const row = buildMealInsert\(\{ userId: user\.id, paths: uploaded, description \}\);/);
+    expect(app).toMatch(/\.insert\(withTenant\(row, tenantId\)\)/);
   });
 });
 

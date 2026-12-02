@@ -733,10 +733,10 @@
   },
   "meals": {
     "title": "飲食管理",
-    "subtitle": "只需拍照，AI 自動分析",
+    "subtitle": "透過照片或文字，AI自動分析",
     "analyzing": "分析中...",
     "addPhoto": "新增照片",
-    "empty": "拍下飲食照片，開始記錄吧",
+    "empty": "用照片或文字開始記錄飲食吧",
     "totalCalories": "總熱量",
     "pfcGoal": "目標 {{pct}}%",
     "actualBalance": "實際比例",
@@ -756,16 +756,12 @@
       "fiber": "膳食纖維"
     },
     "uploadDialog": {
-      "title": "飲食資訊（選填）",
       "mealType": "餐次類型",
-      "quantityLabel": "分量補充說明（選填）",
-      "quantityPlaceholder": "例：大份、剩了一半、兩人份",
-      "quantityHint": "填寫後可提高 AI 的估算精度",
       "startAnalysis": "開始分析"
     },
     "deleteDialog": {
       "title": "要刪除這筆飲食記錄嗎？",
-      "description": "刪除後無法復原。照片和分析資料將被徹底刪除。",
+      "description": "刪除後無法復原。照片、分析資料和與AI的對話將被徹底刪除。",
       "confirm": "刪除"
     },
     "editDateDialog": {
@@ -781,9 +777,49 @@
       "deleted": "已刪除飲食記錄",
       "deleteFailed": "刪除失敗",
       "datetimeChanged": "已變更日期與時間",
-      "datetimeChangeFailed": "變更日期與時間失敗"
+      "datetimeChangeFailed": "變更日期與時間失敗",
+      "textAnalyzing": "已記錄，AI分析中..."
     },
-    "dummyFeedback": "暫時無法連接 AI 分析。正在顯示範例資料。"
+    "dummyFeedback": "暫時無法連接 AI 分析。正在顯示範例資料。",
+    "recordPhoto": "用照片記錄",
+    "recordText": "用文字記錄",
+    "photoCount": "{{count}}張",
+    "textOnlyLabel": "文字記錄",
+    "memoLabel": "備註",
+    "mealPhotoNumberAlt": "飲食照片（{{n}}/{{count}}）",
+    "composer": {
+      "titlePhotos": "飲食資訊",
+      "titleText": "用文字記錄",
+      "photos": "照片（{{count}}/{{max}}張）",
+      "addMore": "新增",
+      "removePhotoAria": "移除這張照片",
+      "photosHint": "套餐等可一次傳送最多{{max}}張，全部作為一餐進行分析",
+      "noteLabel": "飲食內容・補充（選填）",
+      "notePlaceholder": "例如：白飯大份、沙拉醬用了一半",
+      "textLabel": "吃了什麼",
+      "textPlaceholder": "例如：醬油拉麵、餃子6個、啤酒1杯",
+      "textHint": "寫上份量和調味，AI的估算會更準確",
+      "needContent": "請選擇照片或輸入吃了什麼",
+      "tooManyPhotos": "照片最多{{max}}張（有{{count}}張未新增）"
+    },
+    "chat": {
+      "open": "和AI聊聊",
+      "openWithCount": "和AI聊聊（{{count}}）",
+      "answer": "回答AI的問題",
+      "questionFromAi": "AI有問題想問你",
+      "title": "和AI聊聊",
+      "staffNote": "負責的教練也能看到這段對話",
+      "intro": "告訴AI份量、調味或剩下的部分，AI會修正記錄。關於營養的問題也可以隨時問。",
+      "placeholder": "例如：白飯剩了一半",
+      "sendAria": "傳送",
+      "thinking": "AI正在思考…",
+      "updatedToast": "AI已修正記錄",
+      "limitMeal": "關於這餐的對話已達上限",
+      "limitDay": "今天與AI的對話已達上限，請明天再試",
+      "busy": "AI忙碌中，請稍後再試",
+      "notAnalyzed": "請在分析完成後再試",
+      "failed": "傳送失敗，請重試"
+    }
   },
   "posture": {
     "title": "姿勢·骨架診斷",
@@ -1715,7 +1751,11 @@
     "monthlyPrice": "月費：¥{{price}}",
     "loadLastMenu": "載入上次的訓練菜單",
     "lastMenuLoaded": "已載入上次（{{date}}）的菜單",
-    "prevHint": "上次 {{date}}：{{weight}}kg × {{reps}}次 · {{sets}}組"
+    "prevHint": "上次 {{date}}：{{weight}}kg × {{reps}}次 · {{sets}}組",
+    "mealTextOnly": "文字記錄",
+    "mealMemo": "顧客備註",
+    "mealChatShow": "查看與AI的對話",
+    "mealChatEmpty": "還沒有與AI的對話"
   },
   "auth": {
     "appTitle": "{{brandEn}}",
@@ -3156,5 +3196,11 @@
     "trialSave": "儲存",
     "trialSaved": "已儲存體驗預約頁面的設定",
     "trialSaveFailed": "儲存失敗"
+  },
+  "mealChat": {
+    "you": "你",
+    "customer": "顧客",
+    "ai": "AI",
+    "updated": "已修正記錄"
   }
 }

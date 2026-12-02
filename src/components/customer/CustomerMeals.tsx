@@ -1,12 +1,20 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlus, Utensils, Flame, Beef, Droplets, Wheat, Leaf, Trash2, Pencil, ChevronDown, Sunrise, Sun, Moon, Apple, CalendarDays, Bot } from "lucide-react";
+import { ImagePlus, Utensils, Flame, Beef, Droplets, Wheat, Leaf, Trash2, Pencil, ChevronDown, CalendarDays, Bot, NotebookPen } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
+import { getMealPhotoUrl, resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
+import { autoMealType, buildMealInsert, capMealPhotos, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
+import { prepareMealPhoto } from "@/lib/mealImage";
+import { fetchMyMealChatSummaries, summarizeMealChats, type MealChatSummary, type MealChatUpdate } from "@/lib/mealChat";
+import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
+import { MealComposerDialog, type MealComposerInput } from "./meals/MealComposerDialog";
+import { MealChatSheet } from "./meals/MealChatSheet";
+import { MealChatEntry } from "./meals/MealChatEntry";
+import { MealTypeIcon } from "./meals/MealTypeIcon";
 import { getJSTNow, toJSTDate } from "@/lib/timezone";
 import {
   AlertDialog,
@@ -47,7 +55,12 @@ interface DishDetail {
 interface Meal {
   id: string;
   image_url: string;
+  /** 2026-12-02〜 1回の食事の写真の一覧（最大10枚）。今までの行は NULL（image_url の1枚） */
+  image_urls?: string[] | null;
+  /** お客様が書いた食事の内容（文章だけの記録・写真への補足） */
+  description?: string | null;
   resolved_image_url?: string;
+  resolved_image_urls?: string[];
   meal_type: string;
   calories: number | null;
   protein: number | null;
@@ -60,13 +73,6 @@ interface Meal {
   dishes?: DishDetail[] | null;
 }
 
-const MealTypeIcon = ({ type, className }: { type: string; className?: string }) => {
-  const Cmp = type === "朝食" ? Sunrise : type === "昼食" ? Sun : type === "夕食" ? Moon : type === "間食" ? Apple : Utensils;
-  return <Cmp className={className || "w-3.5 h-3.5"} />;
-};
-
-const mealTypeOptions = ["朝食", "昼食", "夕食", "間食"];
-
 const PFC_GOALS = { p: 30, f: 20, c: 50 };
 
 const CustomerMeals = () => {
@@ -77,11 +83,14 @@ const CustomerMeals = () => {
   const [loading, setLoading] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Upload options
-  const [showUploadDialog, setShowUploadDialog] = useState(false);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [selectedMealType, setSelectedMealType] = useState("");
-  const [quantityNote, setQuantityNote] = useState("");
+  // 記録の入力（2026-12-02〜 写真を何枚かまとめて・文章だけでも）
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerFiles, setComposerFiles] = useState<File[]>([]);
+  const [composerMealType, setComposerMealType] = useState("");
+
+  // 食事ごとの AI との会話
+  const [chatMeal, setChatMeal] = useState<{ id: string; label: string } | null>(null);
+  const [chatSummaries, setChatSummaries] = useState<Map<string, MealChatSummary>>(new Map());
 
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<Meal | null>(null);
@@ -103,88 +112,80 @@ const CustomerMeals = () => {
       setMeals(resolved);
     }
     setLoading(false);
+    // 「AIから質問があります」（まだ答えていない AI の質問）を出すための会話のまとめ
+    if (user) setChatSummaries(await fetchMyMealChatSummaries(user.id));
   };
 
   useEffect(() => {
     fetchMeals();
   }, []);
 
-  const convertToJpeg = (file: File): Promise<File> => {
-    return new Promise((resolve, reject) => {
-      if (file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp" || file.type === "image/gif") {
-        resolve(file);
-        return;
-      }
-      const img = new Image();
-      const url = URL.createObjectURL(file);
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) { reject(new Error("Canvas not supported")); return; }
-        ctx.drawImage(img, 0, 0);
-        canvas.toBlob((blob) => {
-          URL.revokeObjectURL(url);
-          if (!blob) { reject(new Error("Conversion failed")); return; }
-          resolve(new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }));
-        }, "image/jpeg", 0.9);
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Image load failed")); };
-      img.src = url;
-    });
-  };
-
+  /** 「写真で記録」: 選んだ写真（何枚でも・最大10枚）で入力を開く */
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = Array.from(e.target.files ?? []);
     e.target.value = "";
-    // Auto-detect meal type based on current time
-    const hour = getJSTNow().getHours();
-    let autoType = "";
-    if (hour >= 5 && hour < 10) autoType = "朝食";
-    else if (hour >= 10 && hour < 15) autoType = "昼食";
-    else if (hour >= 15 && hour < 21) autoType = "夕食";
-    else autoType = "間食";
-    setSelectedMealType(autoType);
-    setQuantityNote("");
-    setPendingFile(file);
-    setShowUploadDialog(true);
+    if (!picked.length) return;
+    const { files, dropped } = capMealPhotos<File>([], picked);
+    if (dropped > 0) toast.info(t("meals.composer.tooManyPhotos", { max: MAX_MEAL_PHOTOS, count: dropped }));
+    setComposerMealType(autoMealType(getJSTNow().getHours()));
+    setComposerFiles(files);
+    setComposerOpen(true);
   };
 
-  const handleUploadConfirm = async () => {
-    if (!pendingFile) return;
-    setShowUploadDialog(false);
+  /** 「文章で記録」: 写真を撮り忘れたとき用 */
+  const openTextComposer = () => {
+    setComposerMealType(autoMealType(getJSTNow().getHours()));
+    setComposerFiles([]);
+    setComposerOpen(true);
+  };
+
+  const closeComposer = () => {
+    setComposerOpen(false);
+    setComposerFiles([]);
+  };
+
+  const handleComposerSubmit = async ({ files, mealType, description }: MealComposerInput) => {
+    if (!user) return;
+    closeComposer();
     setUploading(true);
+    const uploaded: string[] = [];
+    let inserted = false;
     try {
-      const convertedFile = await convertToJpeg(pendingFile);
-      const storagePath = `${user!.id}/${Date.now()}-${convertedFile.name}`;
-      const { error: uploadError } = await supabase.storage
-        .from("meal-photos")
-        .upload(storagePath, convertedFile);
-      if (uploadError) throw uploadError;
+      // 写真は小さくしてから（長い辺 2048px の JPEG）、1回の食事の写真として全部送る
+      const stamp = Date.now();
+      for (const [i, file] of files.entries()) {
+        const prepared = await prepareMealPhoto(file);
+        const storagePath = mealPhotoStoragePath(user.id, stamp, i, prepared);
+        const { error: uploadError } = await supabase.storage.from("meal-photos").upload(storagePath, prepared);
+        if (uploadError) throw uploadError;
+        uploaded.push(storagePath);
+      }
 
       const { fetchMyTenantId, withTenant } = await import("@/lib/tenantHelper");
       const tenantId = await fetchMyTenantId();
+      const row = buildMealInsert({ userId: user.id, paths: uploaded, description });
       const { data: mealData, error: insertError } = await supabase
         .from("meals")
-        .insert(withTenant({ image_url: storagePath, user_id: user?.id }, tenantId) as any)
+        .insert(withTenant(row, tenantId))
         .select()
         .single();
       if (insertError) throw insertError;
+      inserted = true;
 
-      const { getMealPhotoUrl } = await import("@/lib/mealPhotoUrl");
-      const resolvedUrl = await getMealPhotoUrl(storagePath);
-      const newMeal = { ...(mealData as unknown as Meal), resolved_image_url: resolvedUrl };
+      const resolvedUrls = await Promise.all(uploaded.map(getMealPhotoUrl));
+      const newMeal: Meal = {
+        ...(mealData as unknown as Meal),
+        resolved_image_url: resolvedUrls[0] ?? "",
+        resolved_image_urls: resolvedUrls,
+      };
       setMeals((prev) => [newMeal, ...prev]);
-      toast.success(t("meals.toast.uploadedAnalyzing"));
+      toast.success(uploaded.length ? t("meals.toast.uploadedAnalyzing") : t("meals.toast.textAnalyzing"));
 
+      // 🔴 写真・文章は analyze-meal が食事の行から読む（ここでは送らない）
       const { data: fnData, error: fnError } = await supabase.functions.invoke("analyze-meal", {
         body: {
           mealId: newMeal.id,
-          imageUrl: storagePath,
-          mealTypeHint: selectedMealType || undefined,
-          quantityNote: quantityNote.trim() || undefined,
+          mealTypeHint: mealType || undefined,
         },
       });
 
@@ -193,7 +194,7 @@ const CustomerMeals = () => {
       if (isFallback) {
         console.warn("AI analysis failed, using dummy data:", fnError || fnData?.error);
         const dummyAnalysis = {
-          meal_type: selectedMealType || "食事",
+          meal_type: mealType || "食事",
           calories: 500,
           protein: 20.0,
           fat: 15.0,
@@ -211,20 +212,47 @@ const CustomerMeals = () => {
       }
     } catch (err) {
       console.error(err);
+      // 記録の行ができなかったときは、送った写真を片付ける（行が無い写真は誰にも見えない）
+      if (!inserted && uploaded.length) await supabase.storage.from("meal-photos").remove(uploaded);
       toast.error(t("meals.toast.uploadFailed"));
     } finally {
       setUploading(false);
-      setPendingFile(null);
     }
+  };
+
+  /** AI との会話で記録が直った */
+  const handleMealUpdated = (mealId: string, update: MealChatUpdate) => {
+    setMeals((prev) => prev.map((m) => (m.id === mealId
+      ? {
+        ...m,
+        calories: update.calories,
+        protein: update.protein,
+        fat: update.fat,
+        carbs: update.carbs,
+        fiber: update.fiber,
+        dishes: update.dishes,
+        feedback: update.feedback ?? m.feedback,
+      }
+      : m)));
+  };
+
+  const handleChatChanged = (mealId: string, messages: { meal_id: string; role: string; content: string }[]) => {
+    const summary = summarizeMealChats(messages).get(mealId);
+    setChatSummaries((prev) => {
+      const next = new Map(prev);
+      if (summary) next.set(mealId, summary);
+      return next;
+    });
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const imgUrl = deleteTarget.image_url;
-      if (!imgUrl.startsWith("http://") && !imgUrl.startsWith("https://")) {
-        await supabase.storage.from("meal-photos").remove([imgUrl]);
+      // 写真は全部（2026-12-02〜 最大10枚）。昔の行の公開 URL は Storage に無いので消さない
+      const paths = mealPhotoPaths(deleteTarget).filter((p) => !p.startsWith("http://") && !p.startsWith("https://"));
+      if (paths.length) {
+        await supabase.storage.from("meal-photos").remove(paths);
       }
       const { error } = await supabase.from("meals").delete().eq("id", deleteTarget.id);
       if (error) throw error;
@@ -325,7 +353,7 @@ const CustomerMeals = () => {
 
   return (
     <div className="px-4 py-4 space-y-5 slide-up">
-      <div className="flex items-center justify-between">
+      <div className="space-y-3">
         <div>
           <h1 className="text-lg font-bold flex items-center gap-2">
             <Utensils className="w-5 h-5 text-accent" />
@@ -333,22 +361,31 @@ const CustomerMeals = () => {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">{t("meals.subtitle")}</p>
         </div>
-        <Button
-          variant="accent"
-          size="sm"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
-        >
-          {uploading ? <DumbbellLoader className="w-4 h-4" /> : <ImagePlus className="w-4 h-4" />}
-          {uploading ? t("meals.analyzing") : t("meals.addPhoto")}
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="accent"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+          >
+            {uploading ? <DumbbellLoader className="w-4 h-4" /> : <ImagePlus className="w-4 h-4" />}
+            {uploading ? t("meals.analyzing") : t("meals.recordPhoto")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={openTextComposer} disabled={uploading}>
+            <NotebookPen className="w-4 h-4" />
+            {t("meals.recordText")}
+          </Button>
+        </div>
       </div>
 
+      {/* 何枚でも選べる（コース料理など。最大10枚で、全部で1回の食事として分析する） */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
+        multiple
         className="hidden"
+        data-testid="meal-photo-input"
         onChange={handleFileSelect}
       />
 
@@ -423,12 +460,19 @@ const CustomerMeals = () => {
               {dayMeals.map((meal) => (
                 <Card key={meal.id} className="overflow-hidden card-hover">
                   <CardContent className="p-0">
-                    <div className="relative">
-                      <img
-                        src={meal.resolved_image_url || meal.image_url}
-                        alt={t("meals.mealPhotoAlt")}
-                        className="w-full h-48 object-cover"
-                      />
+                    <div className={mealPhotoPaths(meal).length ? "relative" : "relative bg-accent/5 px-4 pt-12 pb-4"}>
+                      {mealPhotoPaths(meal).length ? (
+                        <MealPhotoStrip
+                          urls={meal.resolved_image_urls?.length ? meal.resolved_image_urls : [meal.resolved_image_url || meal.image_url]}
+                          heightClass="h-48"
+                          alt={(n, count) => (count > 1 ? t("meals.mealPhotoNumberAlt", { n, count }) : t("meals.mealPhotoAlt"))}
+                        />
+                      ) : (
+                        <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words flex gap-2" data-testid="meal-text-entry">
+                          <NotebookPen className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-label={t("meals.textOnlyLabel")} />
+                          <span>{meal.description}</span>
+                        </p>
+                      )}
                       <div className="absolute top-2 left-2 bg-foreground/70 text-primary-foreground px-2.5 py-1 rounded-lg text-xs font-bold backdrop-blur-sm flex items-center gap-1">
                         <MealTypeIcon type={meal.meal_type} className="w-3 h-3" />{meal.meal_type}
                       </div>
@@ -441,11 +485,19 @@ const CustomerMeals = () => {
                       </button>
                       <button
                         onClick={() => setDeleteTarget(meal)}
+                        aria-label={t("common.delete")}
                         className="absolute top-2 right-2 bg-destructive/80 text-destructive-foreground p-1.5 rounded-lg backdrop-blur-sm hover:bg-destructive transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
+
+                    {mealPhotoPaths(meal).length > 0 && meal.description && (
+                      <p className="px-4 pt-3 text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap break-words flex gap-1.5">
+                        <NotebookPen className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-label={t("meals.memoLabel")} />
+                        <span>{meal.description}</span>
+                      </p>
+                    )}
 
                     {meal.analyzed ? (
                       <div className="p-4 space-y-3">
@@ -468,6 +520,11 @@ const CustomerMeals = () => {
                             <p className="text-sm text-foreground leading-relaxed">{meal.feedback}</p>
                           </div>
                         )}
+
+                        <MealChatEntry
+                          summary={chatSummaries.get(meal.id)}
+                          onOpen={() => setChatMeal({ id: meal.id, label: `${meal.meal_type}・${formatDate(meal.created_at)}` })}
+                        />
                       </div>
                     ) : (
                       <div className="p-4 flex items-center gap-2 text-muted-foreground">
@@ -483,49 +540,21 @@ const CustomerMeals = () => {
         </div>
       )}
 
-      {/* Upload Options Dialog */}
-      <Dialog open={showUploadDialog} onOpenChange={(open) => { if (!open) { setShowUploadDialog(false); setPendingFile(null); } }}>
-        <DialogContent className="max-w-[340px] rounded-xl">
-          <DialogHeader>
-            <DialogTitle>{t("meals.uploadDialog.title")}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label>{t("meals.uploadDialog.mealType")}</Label>
-              <div className="flex gap-2 flex-wrap">
-                {mealTypeOptions.map((opt) => (
-                  <button
-                    key={opt}
-                    onClick={() => setSelectedMealType(opt)}
-                    className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors inline-flex items-center gap-1 ${
-                      selectedMealType === opt
-                        ? "bg-accent text-accent-foreground"
-                        : "bg-muted text-muted-foreground hover:bg-muted/80"
-                    }`}
-                  >
-                    <MealTypeIcon type={opt} className="w-3 h-3" />{opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("meals.uploadDialog.quantityLabel")}</Label>
-              <Input
-                placeholder={t("meals.uploadDialog.quantityPlaceholder")}
-                value={quantityNote}
-                onChange={(e) => setQuantityNote(e.target.value)}
-              />
-              <p className="text-[11px] text-muted-foreground">{t("meals.uploadDialog.quantityHint")}</p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowUploadDialog(false); setPendingFile(null); }}>{t("common.cancel")}</Button>
-            <Button onClick={handleUploadConfirm} disabled={uploading}>
-              {t("meals.uploadDialog.startAnalysis")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <MealComposerDialog
+        open={composerOpen}
+        initialFiles={composerFiles}
+        initialMealType={composerMealType}
+        busy={uploading}
+        onCancel={closeComposer}
+        onSubmit={handleComposerSubmit}
+      />
+
+      <MealChatSheet
+        meal={chatMeal}
+        onClose={() => setChatMeal(null)}
+        onMealUpdated={handleMealUpdated}
+        onMessagesChanged={handleChatChanged}
+      />
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>

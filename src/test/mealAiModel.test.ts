@@ -40,7 +40,12 @@ describe("モデルの選び方", () => {
   });
 
   it("🔴 廃止予定（廃止日を過ぎた）google/gemini-2.5-flash をどこでも使っていない", () => {
-    for (const f of ["supabase/functions/_shared/mealAiModel.ts", "supabase/functions/analyze-meal/index.ts"]) {
+    for (const f of [
+      "supabase/functions/_shared/mealAiModel.ts",
+      "supabase/functions/_shared/aiGateway.ts",
+      "supabase/functions/analyze-meal/index.ts",
+      "supabase/functions/meal-chat/index.ts",
+    ]) {
       const code = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
       expect(code, f).not.toContain("gemini-2.5-flash");
     }
@@ -52,6 +57,12 @@ describe("モデルの選び方", () => {
     // 主には十分な時間を（試しでは1段目 7.5秒）
     expect(dishes.primary).toBeGreaterThanOrEqual(30_000);
     expect(nutrition.primary).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it("食事の会話（meal-chat）も Edge Function の上限に収まる（別の関数。最悪 65秒）", () => {
+    const { chat } = MEAL_STAGE_TIMEOUTS;
+    expect(chat.primary + chat.fallback).toBeLessThanOrEqual(140_000);
+    expect(chat.primary).toBeGreaterThanOrEqual(30_000);
   });
 });
 
@@ -114,32 +125,52 @@ describe("askWithFallback（主 → 予備）", () => {
 
 describe("analyze-meal のつなぎ方", () => {
   const src = readFileSync("supabase/functions/analyze-meal/index.ts", "utf8");
+  const gateway = readFileSync("supabase/functions/_shared/aiGateway.ts", "utf8");
 
   it("1段目（写真→料理）も2段目（栄養）も、主 → 予備で聞く", () => {
     expect(src.match(/await askWithFallback\(/g)?.length).toBe(2);
     expect(src).toContain("MEAL_STAGE_TIMEOUTS.dishes");
     expect(src).toContain("MEAL_STAGE_TIMEOUTS.nutrition");
-    // 写真はこれまで通り1段目にだけ渡す（detail: high のまま）
-    expect(src).toMatch(/image_url: \{ url: resolvedImageUrl, detail: "high" \}/);
+    // 写真はこれまで通り1段目にだけ渡す（detail: high のまま）。2026-12-02 から何枚でも（全部を1回で）
+    expect(src).toMatch(/resolvedImageUrls\.map\(\(url\) => \(\{ type: "image_url", image_url: \{ url, detail: "high" \} \}\)\)/);
   });
 
-  it("AI の呼び出しに時間切れ（AbortController）を付けている", () => {
-    expect(src).toMatch(/new AbortController\(\)/);
-    expect(src).toMatch(/signal: ctrl\.signal/);
-    expect(src).toMatch(/clearTimeout\(timer\)/);
+  it("AI の呼び出し（_shared/aiGateway.ts）に時間切れ（AbortController）を付けている", () => {
+    expect(src).toContain('import { callAI } from "../_shared/aiGateway.ts";');
+    expect(gateway).toMatch(/new AbortController\(\)/);
+    expect(gateway).toMatch(/signal: ctrl\.signal/);
+    expect(gateway).toMatch(/clearTimeout\(timer\)/);
   });
 
   it("推論の深さ（reasoning_effort）は付けない（試しで遅く、料理を落とした）", () => {
-    expect(src).not.toMatch(/reasoning_effort|reasoning:/);
-    expect(src).toContain("body: JSON.stringify({ model, messages })");
+    for (const f of [src, gateway]) expect(f).not.toMatch(/reasoning_effort|reasoning:/);
+    expect(gateway).toContain("body: JSON.stringify({ model, messages })");
   });
 
   it("デプロイの確認用の印（x-gymboard-build）を新しくしている", () => {
-    expect(src).toContain('const BUILD = "2026-11-09-gemini-4-argon";');
+    expect(src).toContain('const BUILD = "2026-12-02-meal-photos-text";');
   });
 
   it("429・402 の案内（今まで通り）は残っている", () => {
     expect(src).toContain("err.status === 429");
     expect(src).toContain("err.status === 402");
+  });
+});
+
+describe("meal-chat のつなぎ方", () => {
+  const src = readFileSync("supabase/functions/meal-chat/index.ts", "utf8");
+
+  it("会話も主 → 予備で聞き、時間切れのある呼び出し（aiGateway）を使う", () => {
+    expect(src.match(/await askWithFallback\(/g)?.length).toBe(1);
+    expect(src).toContain("MEAL_STAGE_TIMEOUTS.chat");
+    expect(src).toContain('import { callAI } from "../_shared/aiGateway.ts";');
+    expect(src).not.toMatch(/fetch\(/);
+  });
+
+  it("429・402 は混雑・クレジット不足として返す（アプリが案内を出し分ける）", () => {
+    expect(src).toContain("err.status === 429");
+    expect(src).toContain("err.status === 402");
+    expect(src).toContain('code: "ai_busy"');
+    expect(src).toContain('code: "ai_credit"');
   });
 });

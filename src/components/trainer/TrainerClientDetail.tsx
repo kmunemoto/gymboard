@@ -7,7 +7,7 @@ import {
   BODY_METRICS_ENABLED,
   MUSCLE_RADAR_ENABLED,
 } from "@/lib/featureFlags";
-import { ArrowLeft, Save, Dumbbell, Weight, Activity, Plus, Trash2, CalendarDays, CreditCard, MessageSquare, CheckCircle2, X, Utensils, Flame, Beef, Droplets, Wheat, Leaf, Pencil, Clock, RotateCcw, Send, AlertCircle, CalendarIcon, Target, Timer, StickyNote } from "lucide-react";
+import { ArrowLeft, Save, Dumbbell, Weight, Activity, Plus, Trash2, CalendarDays, CreditCard, MessageSquare, CheckCircle2, X, Utensils, Pencil, Clock, RotateCcw, Send, AlertCircle, CalendarIcon, Target, Timer, StickyNote } from "lucide-react";
 import { exerciseCategories } from "@/lib/dummyData";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,7 @@ import MemberAgreementsSection from "./clientDetail/MemberAgreementsSection";
 import ForfeitedBookingRow from "./clientDetail/ForfeitedBookingRow";
 import { SAME_DAY_FORFEIT_STATUS } from "@/lib/bookingStatus";
 import type { SetEntry, ExerciseEntry, ExerciseMaster, WorkoutRecord, MealRecord } from "./clientDetail/types";
+import { ClientMealCard } from "./clientDetail/ClientMealCard";
 
 interface TrainerClientDetailProps {
   clientId: string;
@@ -1642,41 +1643,7 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
           ) : clientMeals.length > 0 ? (
             <div className="space-y-3">
               {clientMeals.map((meal) => (
-                <Card key={meal.id} className="overflow-hidden">
-                  <CardContent className="p-0">
-                    <div className="relative">
-                      <img src={meal.resolved_image_url || meal.image_url} alt={t("clientDetail.mealPhotoAlt")} className="w-full h-40 object-cover" />
-                      <div className="absolute top-2 left-2 bg-foreground/70 text-primary-foreground px-2 py-0.5 rounded-lg text-xs font-bold backdrop-blur-sm">
-                        {meal.meal_type}
-                      </div>
-                      <div className="absolute top-2 right-2 bg-foreground/70 text-primary-foreground px-2 py-0.5 rounded-lg text-xs backdrop-blur-sm">
-                        {new Date(meal.created_at).toLocaleDateString("ja-JP", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" })}
-                      </div>
-                    </div>
-                    {meal.analyzed ? (
-                      <div className="p-3 space-y-2">
-                        <div className="grid grid-cols-5 gap-1 text-center">
-                          <div><Flame className="w-3.5 h-3.5 mx-auto text-destructive" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutCalories")}</p><p className="text-xs font-bold">{meal.calories ?? 0}</p></div>
-                          <div><Beef className="w-3.5 h-3.5 mx-auto text-accent" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutProtein")}</p><p className="text-xs font-bold">{meal.protein ?? 0}g</p></div>
-                          <div><Droplets className="w-3.5 h-3.5 mx-auto text-warning" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutFat")}</p><p className="text-xs font-bold">{meal.fat ?? 0}g</p></div>
-                          <div><Wheat className="w-3.5 h-3.5 mx-auto text-info" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutCarbs")}</p><p className="text-xs font-bold">{meal.carbs ?? 0}g</p></div>
-                          <div><Leaf className="w-3.5 h-3.5 mx-auto text-success" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutFiber")}</p><p className="text-xs font-bold">{meal.fiber ?? 0}g</p></div>
-                        </div>
-                        {meal.feedback && (
-                          <div className="bg-accent/10 rounded-lg p-2">
-                            <p className="text-[10px] font-bold text-accent mb-0.5">{t("clientDetail.aiAdvice")}</p>
-                            <p className="text-xs text-foreground leading-relaxed">{meal.feedback}</p>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-3 flex items-center gap-2 text-muted-foreground">
-                        <DumbbellLoader className="w-4 h-4" />
-                        <span className="text-xs">{t("clientDetail.aiAnalyzing")}</span>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                <ClientMealCard key={meal.id} meal={meal} />
               ))}
             </div>
           ) : (

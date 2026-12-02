@@ -30,7 +30,12 @@ export interface WorkoutRecord {
 export interface MealRecord {
   id: string;
   image_url: string;
+  /** 2026-12-02〜 1回の食事の写真の一覧（最大10枚）。今までの行は NULL（image_url の1枚） */
+  image_urls?: string[] | null;
+  /** お客様が書いた食事の内容（文章だけの記録・写真への補足） */
+  description?: string | null;
   resolved_image_url?: string;
+  resolved_image_urls?: string[];
   meal_type: string;
   calories: number | null;
   protein: number | null;

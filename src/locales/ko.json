@@ -733,10 +733,10 @@
   },
   "meals": {
     "title": "식사 관리",
-    "subtitle": "사진만 찍으면 AI가 자동으로 분석",
+    "subtitle": "사진이나 글로 AI가 자동 분석",
     "analyzing": "분석 중...",
     "addPhoto": "사진 추가",
-    "empty": "식사 사진을 찍어 기록을 시작해 보세요",
+    "empty": "사진이나 글로 식사 기록을 시작해 보세요",
     "totalCalories": "총 칼로리",
     "pfcGoal": "목표 {{pct}}%",
     "actualBalance": "실제 밸런스",
@@ -756,16 +756,12 @@
       "fiber": "식이섬유"
     },
     "uploadDialog": {
-      "title": "식사 정보 (선택)",
       "mealType": "식사 유형",
-      "quantityLabel": "양 보충 설명 (선택)",
-      "quantityPlaceholder": "예: 곱빼기, 절반 남김, 2인분",
-      "quantityHint": "입력하면 AI 추정 정확도가 향상됩니다",
       "startAnalysis": "분석 시작"
     },
     "deleteDialog": {
       "title": "이 식사 기록을 삭제하시겠습니까?",
-      "description": "삭제하면 되돌릴 수 없습니다. 사진과 분석 데이터가 완전히 삭제됩니다.",
+      "description": "삭제하면 되돌릴 수 없어요. 사진·분석 데이터·AI와의 대화가 완전히 삭제됩니다.",
       "confirm": "삭제"
     },
     "editDateDialog": {
@@ -781,9 +777,49 @@
       "deleted": "식사 기록을 삭제했습니다",
       "deleteFailed": "삭제에 실패했습니다",
       "datetimeChanged": "일시를 변경했습니다",
-      "datetimeChangeFailed": "일시 변경에 실패했습니다"
+      "datetimeChangeFailed": "일시 변경에 실패했습니다",
+      "textAnalyzing": "기록했어요. AI 분석 중..."
     },
-    "dummyFeedback": "AI 분석에 일시적으로 연결할 수 없습니다. 샘플 데이터를 표시하고 있습니다."
+    "dummyFeedback": "AI 분석에 일시적으로 연결할 수 없습니다. 샘플 데이터를 표시하고 있습니다.",
+    "recordPhoto": "사진으로 기록",
+    "recordText": "글로 기록",
+    "photoCount": "{{count}}장",
+    "textOnlyLabel": "글로 기록",
+    "memoLabel": "메모",
+    "mealPhotoNumberAlt": "식사 사진 ({{n}}/{{count}})",
+    "composer": {
+      "titlePhotos": "식사 정보",
+      "titleText": "글로 기록",
+      "photos": "사진 ({{count}}/{{max}}장)",
+      "addMore": "추가",
+      "removePhotoAria": "이 사진 빼기",
+      "photosHint": "코스 요리 등은 {{max}}장까지 한 번에 보낼 수 있어요. 전부 한 끼로 분석합니다",
+      "noteLabel": "식사 내용·보충 (선택)",
+      "notePlaceholder": "예: 밥은 곱빼기, 드레싱은 절반",
+      "textLabel": "먹은 음식",
+      "textPlaceholder": "예: 간장 라멘과 교자 6개, 맥주 1잔",
+      "textHint": "양이나 양념도 적으면 AI 추정이 더 정확해져요",
+      "needContent": "사진을 고르거나 먹은 음식을 입력해 주세요",
+      "tooManyPhotos": "사진은 {{max}}장까지예요 ({{count}}장은 추가하지 않았어요)"
+    },
+    "chat": {
+      "open": "AI와 대화",
+      "openWithCount": "AI와 대화 ({{count}})",
+      "answer": "AI 질문에 답하기",
+      "questionFromAi": "AI가 질문이 있어요",
+      "title": "AI와 대화",
+      "staffNote": "이 대화는 담당 트레이너도 볼 수 있어요",
+      "intro": "양이나 양념, 남긴 양 등을 알려주면 AI가 기록을 고쳐요. 영양에 대해서도 무엇이든 물어보세요.",
+      "placeholder": "예: 밥은 반 남겼어요",
+      "sendAria": "보내기",
+      "thinking": "AI가 생각하고 있어요…",
+      "updatedToast": "AI가 기록을 고쳤어요",
+      "limitMeal": "이 식사에 대한 대화가 한도에 도달했어요",
+      "limitDay": "오늘 AI와의 대화 한도에 도달했어요. 내일 다시 시도해 주세요",
+      "busy": "AI가 혼잡해요. 잠시 후 다시 시도해 주세요",
+      "notAnalyzed": "분석이 끝난 후에 시도해 주세요",
+      "failed": "보내지 못했어요. 다시 시도해 주세요"
+    }
   },
   "posture": {
     "title": "자세·골격 진단",
@@ -1715,7 +1751,11 @@
     "monthlyPrice": "월정액: ¥{{price}}",
     "loadLastMenu": "지난번과 같은 메뉴 불러오기",
     "lastMenuLoaded": "지난번({{date}}) 메뉴를 불러왔습니다",
-    "prevHint": "지난번 {{date}}: {{weight}}kg × {{reps}}회 · {{sets}}세트"
+    "prevHint": "지난번 {{date}}: {{weight}}kg × {{reps}}회 · {{sets}}세트",
+    "mealTextOnly": "글로 기록",
+    "mealMemo": "고객 메모",
+    "mealChatShow": "AI와의 대화 보기",
+    "mealChatEmpty": "아직 AI와의 대화가 없어요"
   },
   "auth": {
     "appTitle": "{{brandEn}}",
@@ -3156,5 +3196,11 @@
     "trialSave": "저장",
     "trialSaved": "체험 예약 페이지 설정을 저장했습니다",
     "trialSaveFailed": "저장하지 못했습니다"
+  },
+  "mealChat": {
+    "you": "나",
+    "customer": "고객",
+    "ai": "AI",
+    "updated": "기록을 고쳤어요"
   }
 }

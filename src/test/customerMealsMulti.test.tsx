@@ -1,0 +1,316 @@
+/**
+ * お客様の食事の画面（2026-12-02）: 写真を何枚かまとめて・文章で記録・AI と会話。
+ * `src/components/customer/CustomerMeals.tsx` と `src/components/customer/meals/*`。
+ *
+ * 宗本さん「コース料理とか…複数の画像を同時に送って、すべての画像を一度に判断できるような機能」
+ * 「写真を撮り忘れた時用に、文章でも食事の内容を送れるように」「AI でお客さん会話できるように。詳細に食事の内容を聞けるように」。
+ *
+ * 🔴 壊しやすいもの:
+ *   1. 何枚選んでも1枚しか送らない／写真ごとに別の食事の行を作る（1回の食事として分析されない）
+ *   2. 11枚目以降も送る（DB の上限で記録ごと失敗する）
+ *   3. 文章だけの記録で image_url を NULL にする（古いアプリの一覧が落ちる）
+ *   4. 写真・文章を analyze-meal に送る（関数は行から読む。リクエストの値は信じない）
+ *   5. 記録を消すとき1枚目しか Storage から消さない
+ *   6. AI が記録を直したのに画面の数字が古いまま
+ *   7. 送れなかった発言が消えて、書いた文も失われる
+ */
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import i18n from "@/lib/i18n";
+
+const UID = "941a39ea-0000-4000-8000-000000000001";
+const path = (n: number) => `${UID}/1793460000000-${n}-photo.jpg`;
+
+type Row = Record<string, unknown>;
+const db = {
+  meals: [] as Row[],
+  chat: [] as Row[],
+  uploads: [] as string[],
+  removed: [] as string[][],
+  inserted: [] as Row[],
+  updated: [] as { id: string; patch: Row }[],
+  deleted: [] as string[],
+};
+const invoke = vi.fn();
+const toastSuccess = vi.fn();
+const toastError = vi.fn();
+const toastInfo = vi.fn();
+
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: { id: UID } }) }));
+vi.mock("@/lib/mealImage", () => ({ prepareMealPhoto: (f: File) => Promise.resolve(f) }));
+vi.mock("@/lib/tenantHelper", () => ({
+  fetchMyTenantId: () => Promise.resolve("t1"),
+  withTenant: (d: Row, tenantId: string) => ({ ...d, tenant_id: tenantId }),
+}));
+vi.mock("sonner", () => ({
+  toast: {
+    success: (...a: unknown[]) => toastSuccess(...a),
+    error: (...a: unknown[]) => toastError(...a),
+    info: (...a: unknown[]) => toastInfo(...a),
+  },
+}));
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    from: (table: string) => {
+      if (table === "meals") {
+        return {
+          select: () => ({ order: () => Promise.resolve({ data: db.meals, error: null }) }),
+          insert: (row: Row) => {
+            db.inserted.push(row);
+            return {
+              select: () => ({
+                single: () => Promise.resolve({
+                  data: {
+                    id: "new-meal", meal_type: "食事", analyzed: false, created_at: "2026-12-02T03:00:00Z",
+                    calories: null, protein: null, fat: null, carbs: null, fiber: null, feedback: null, dishes: null, ...row,
+                  },
+                  error: null,
+                }),
+              }),
+            };
+          },
+          update: (patch: Row) => ({
+            eq: (_c: string, id: string) => {
+              db.updated.push({ id, patch });
+              return Promise.resolve({ error: null });
+            },
+          }),
+          delete: () => ({
+            eq: (_c: string, id: string) => {
+              db.deleted.push(id);
+              return Promise.resolve({ error: null });
+            },
+          }),
+        };
+      }
+      if (table === "meal_ai_messages") {
+        return {
+          select: () => ({
+            eq: (col: string, val: string) =>
+              col === "user_id"
+                ? { gte: () => ({ order: () => ({ limit: () => Promise.resolve({ data: db.chat, error: null }) }) }) }
+                : { order: () => ({ limit: () => Promise.resolve({ data: db.chat.filter((r) => r.meal_id === val), error: null }) }) },
+          }),
+        };
+      }
+      throw new Error(`unexpected table ${table}`);
+    },
+    storage: {
+      from: () => ({
+        upload: (p: string) => {
+          db.uploads.push(p);
+          return Promise.resolve({ error: null });
+        },
+        createSignedUrl: (p: string) => Promise.resolve({ data: { signedUrl: `signed:${p}` }, error: null }),
+        remove: (paths: string[]) => {
+          db.removed.push(paths);
+          return Promise.resolve({ error: null });
+        },
+      }),
+    },
+    functions: { invoke: (...a: unknown[]) => invoke(...a) },
+  },
+}));
+
+import CustomerMeals from "@/components/customer/CustomerMeals";
+
+const meal = (over: Row): Row => ({
+  id: "m", image_url: path(0), image_urls: null, description: null, meal_type: "昼食", analyzed: true,
+  created_at: "2026-12-02T03:00:00Z", calories: 700, protein: 30, fat: 20, carbs: 90, fiber: 5,
+  feedback: "fb", dishes: null, ...over,
+});
+
+const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
+const t = (k: string, o?: Record<string, unknown>) => i18n.t(k, o);
+
+beforeAll(async () => {
+  await i18n.changeLanguage("ja");
+  Object.assign(URL, {
+    createObjectURL: (f: File) => `blob:${f.name}`,
+    revokeObjectURL: () => {},
+  });
+});
+beforeEach(() => {
+  db.meals = [];
+  db.chat = [];
+  db.uploads = [];
+  db.removed = [];
+  db.inserted = [];
+  db.updated = [];
+  db.deleted = [];
+  invoke.mockReset();
+  invoke.mockResolvedValue({ data: { success: true }, error: null });
+  toastSuccess.mockClear();
+  toastError.mockClear();
+  toastInfo.mockClear();
+});
+afterEach(cleanup);
+
+const renderMeals = async () => {
+  render(<CustomerMeals />);
+  await waitFor(() => expect(screen.queryByText(t("meals.empty"))).not.toBeNull(), { timeout: 2000 }).catch(() => undefined);
+};
+
+const pickPhotos = (files: File[]) =>
+  fireEvent.change(screen.getByTestId("meal-photo-input"), { target: { files } });
+
+const startButton = () => screen.getByRole("button", { name: t("meals.uploadDialog.startAnalysis") });
+
+describe("🔴 写真を何枚かまとめて（1回の食事として）", () => {
+  it("選んだ写真が全部並び、外せる。送ると1つの食事の行（1枚目は image_url にも）になる", async () => {
+    await renderMeals();
+    expect(screen.getByTestId("meal-photo-input")).toHaveAttribute("multiple");
+    pickPhotos([file("a.jpg"), file("b.jpg"), file("c.jpg")]);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(t("meals.composer.photos", { count: 3, max: 10 }))).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("img")).toHaveLength(3);
+
+    // 2枚目を外す
+    fireEvent.click(within(dialog).getAllByRole("button", { name: t("meals.composer.removePhotoAria") })[1]);
+    expect(within(dialog).getAllByRole("img")).toHaveLength(2);
+
+    fireEvent.click(startButton());
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+
+    expect(db.uploads).toHaveLength(2);
+    expect(db.uploads[0]).toMatch(new RegExp(`^${UID}/\\d+-0-a\\.jpg$`));
+    expect(db.uploads[1]).toMatch(new RegExp(`^${UID}/\\d+-1-c\\.jpg$`));
+    expect(db.inserted).toEqual([
+      { user_id: UID, image_url: db.uploads[0], image_urls: db.uploads, description: null, tenant_id: "t1" },
+    ]);
+    // 🔴 写真・文章は送らない（analyze-meal は行から読む）
+    const [name, opts] = invoke.mock.calls[0] as [string, { body: Row }];
+    expect(name).toBe("analyze-meal");
+    expect(Object.keys(opts.body).sort()).toEqual(["mealId", "mealTypeHint"]);
+    expect(opts.body.mealId).toBe("new-meal");
+  });
+
+  it("🔴 10枚まで。溢れた分は入れず、知らせる", async () => {
+    await renderMeals();
+    pickPhotos(Array.from({ length: 12 }, (_, i) => file(`p${i}.jpg`)));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("img")).toHaveLength(10);
+    expect(toastInfo).toHaveBeenCalledWith(t("meals.composer.tooManyPhotos", { max: 10, count: 2 }));
+    // 10枚あれば「追加」は出さない
+    expect(within(dialog).queryByRole("button", { name: t("meals.composer.addMore") })).toBeNull();
+  });
+
+  it("写真への補足（メモ）は行の description に入る", async () => {
+    await renderMeals();
+    pickPhotos([file("a.jpg")]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(t("meals.composer.noteLabel")), { target: { value: " ご飯は大盛り " } });
+    fireEvent.click(startButton());
+    await waitFor(() => expect(db.inserted).toHaveLength(1));
+    expect(db.inserted[0].description).toBe("ご飯は大盛り");
+  });
+});
+
+describe("🔴 文章で記録（写真を撮り忘れたとき）", () => {
+  it("食べたものを書くまで送れない。送ると写真なしの行（image_url は ''）になり、分析する", async () => {
+    await renderMeals();
+    fireEvent.click(screen.getByRole("button", { name: t("meals.recordText") }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(t("meals.composer.titleText"))).toBeInTheDocument();
+    expect(startButton()).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByLabelText(t("meals.composer.textLabel")), { target: { value: "醤油ラーメンと餃子6個" } });
+    expect(startButton()).toBeEnabled();
+    fireEvent.click(startButton());
+
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    expect(db.uploads).toEqual([]);
+    expect(db.inserted).toEqual([
+      { user_id: UID, image_url: "", image_urls: null, description: "醤油ラーメンと餃子6個", tenant_id: "t1" },
+    ]);
+    expect(toastSuccess).toHaveBeenCalledWith(t("meals.toast.textAnalyzing"));
+  });
+});
+
+describe("一覧の見え方", () => {
+  it("何枚かある食事は横にめくれる。文章だけの食事は文を出す。写真のメモも出す", async () => {
+    db.meals = [
+      meal({ id: "multi", image_urls: [path(0), path(1), path(2)] }),
+      meal({ id: "text", image_url: "", description: "カレーライス大盛り" }),
+      meal({ id: "memo", image_url: path(5), description: "ドレッシング半分" }),
+    ];
+    render(<CustomerMeals />);
+    const strip = await screen.findByTestId("meal-photo-strip");
+    expect(within(strip).getAllByRole("img").map((i) => i.getAttribute("src"))).toEqual([
+      `signed:${path(0)}`, `signed:${path(1)}`, `signed:${path(2)}`,
+    ]);
+    expect(screen.getByText("1/3")).toBeInTheDocument();
+    expect(screen.getByTestId("meal-text-entry")).toHaveTextContent("カレーライス大盛り");
+    expect(screen.getByText("ドレッシング半分")).toBeInTheDocument();
+  });
+
+  it("🔴 消すと、写真を全部 Storage から消す", async () => {
+    db.meals = [meal({ id: "multi", image_urls: [path(0), path(1), path(2)] })];
+    render(<CustomerMeals />);
+    await screen.findByTestId("meal-photo-strip");
+    fireEvent.click(screen.getByRole("button", { name: t("common.delete") }));
+    fireEvent.click(await screen.findByRole("button", { name: t("meals.deleteDialog.confirm") }));
+    await waitFor(() => expect(db.deleted).toEqual(["multi"]));
+    expect(db.removed).toEqual([[path(0), path(1), path(2)]]);
+  });
+});
+
+describe("🔴 AI と話す（詳しく伝える・質問に答える）", () => {
+  const question = "より正確に記録するために、よければ教えてください。\n・ご飯は普通盛りでしたか？";
+
+  it("AI の質問にまだ答えていなければ、カードに質問を出す", async () => {
+    db.meals = [meal({ id: "m1" })];
+    db.chat = [{ meal_id: "m1", role: "assistant", content: question }];
+    render(<CustomerMeals />);
+    const q = await screen.findByTestId("meal-ai-question");
+    expect(q).toHaveTextContent("ご飯は普通盛りでしたか？");
+    expect(screen.getByRole("button", { name: t("meals.chat.answer") })).toBeInTheDocument();
+  });
+
+  it("答えると AI に送り、記録が直ったらカードの数字も直る。質問の表示は消える", async () => {
+    db.meals = [meal({ id: "m1", calories: 700 })];
+    db.chat = [{ id: "c1", meal_id: "m1", role: "assistant", content: question, updated_meal: false, created_at: "2026-12-02T03:01:00Z" }];
+    invoke.mockResolvedValue({
+      data: {
+        reply: "大盛りに直しました", updated: true,
+        meal: { calories: 860, protein: 32, fat: 20, carbs: 125, fiber: 5, dishes: [] },
+      },
+      error: null,
+    });
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByTestId("meal-ai-question"));
+
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(t("meals.chat.staffNote"))).toBeInTheDocument();
+    await within(sheet).findByText(/ご飯は普通盛りでしたか？/);
+
+    fireEvent.change(within(sheet).getByLabelText(t("meals.chat.placeholder")), { target: { value: "大盛りでした" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: t("meals.chat.sendAria") }));
+
+    await within(sheet).findByText("大盛りに直しました");
+    expect(invoke).toHaveBeenCalledWith("meal-chat", { body: { mealId: "m1", message: "大盛りでした" } });
+    expect(toastSuccess).toHaveBeenCalledWith(t("meals.chat.updatedToast"));
+    expect(within(sheet).getByText(t("mealChat.updated"))).toBeInTheDocument();
+
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getAllByText("860").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("meal-ai-question")).toBeNull();
+  });
+
+  it("🔴 送れなかったら、発言を消して書いた文を入力欄に戻し、理由を出す", async () => {
+    db.meals = [meal({ id: "m1" })];
+    invoke.mockResolvedValue({ data: null, error: { context: { json: () => Promise.resolve({ code: "chat_limit_day" }) } } });
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByRole("button", { name: t("meals.chat.open") }));
+    const sheet = await screen.findByRole("dialog");
+    const box = within(sheet).getByLabelText(t("meals.chat.placeholder"));
+    fireEvent.change(box, { target: { value: "これは何kcal？" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: t("meals.chat.sendAria") }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.chat.limitDay")));
+    expect(box).toHaveValue("これは何kcal？");
+    expect(within(sheet).queryByText("これは何kcal？", { selector: "div" })).toBeNull();
+  });
+});

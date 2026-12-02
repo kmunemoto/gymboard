@@ -36,6 +36,20 @@ POST /functions/v1/line-login-callback    → 405   ← 対照。デプロイ済
 
 ---
 
+## 🔴 2026-12-02: デプロイを頼んだら、頼んでいないコミットが2つ入った
+
+`analyze-meal` と `meal-chat` のデプロイを「コードは変更しないでください」と書いて頼んだ。デプロイ自体はできたが、
+main に Lovable のコミットが2つ入った:
+
+| コミット | 中身 | 影響 |
+|---|---|---|
+| `9e9b990` Work in progress（Lovable の自動） | DB の型（`types.ts`）の作り直し・`.env` の公開キーを新しい形式（`sb_publishable_…`）に・`previewAuthStorage.ts` | 問題なし。新しい公開キーで、未ログインの RPC・Auth・体験予約の関数がどれも 200 を返すのを本番で確かめた |
+| `9d78a46` 2つのEdge Functionをデプロイ | **`package.json` と `bun.lock` だけ**で `@lovable.dev/vite-plugin-hmr-gate` を ^1.8.3 に | 🔴 `package-lock.json` が 1.8.2 のままなので **CI の `npm ci` が落ちた**（main が赤。次の PR が全部赤になる）。#532 で揃えた |
+
+→ デプロイを頼んだあとは、**必ず main に増えたコミットと CI を見る**。`npm ci` が
+「lock file's … does not satisfy …」で落ちていたら `npm install --package-lock-only` で揃えて PR にする。
+依頼文には「package.json・lock ファイルを含め、どのファイルも変更・コミットしないでください」まで書く。
+
 ## 正しい手順
 
 ### 1. デプロイを依頼する

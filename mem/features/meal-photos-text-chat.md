@@ -83,6 +83,18 @@
 - 会話の板は `key={食事の id}` で作り直す（別の食事を開いたら、前の食事の送信中・返事・入力を持ち込まない）
 - トレーナー: `trainer/clientDetail/ClientMealCard.tsx`（会話は開いたときだけ読む）
 
+## 本番に出した記録（2026-12-02）
+
+1. DB: `20261202010000_meal_photos_text_chat.sql` を本番に流した（#531 のマージ前・追加だけの変更）。
+   演じて確かめた: お客様は会話を読めて書けない（INSERT 42501）・`meal_ai_usage` も予約の関数も 42501／
+   オーナーは食事を今まで通り読める（163件）・会話は0件／未ログインは何も読めない／
+   service_role で予約すると、同じ食事の会話は20回目まで ok・21回目 limit_meal、別の食事で合わせて40回目まで・41回目 limit_day、
+   分析は同じ食事に3回まで（全部 ROLLBACK）
+2. Edge Function: Lovable に頼んでデプロイ。`analyze-meal` は 401・`x-gymboard-build: 2026-12-02-meal-photos-text`、
+   `meal-chat` は 401・`2026-12-02-meal-chat`（対照の `send-push-notification` 401・無い関数 404）
+3. Web: Publish（`9d78a46`）
+4. ネイティブ: **iOS は 2.0.2 から**（2.0.1 は審査済み）。Android は次の手元のビルドから
+
 ## 見張り
 
 - `src/test/mealPhotosTextChat.migration.test.ts`（DB・RLS・delete_my_gym）

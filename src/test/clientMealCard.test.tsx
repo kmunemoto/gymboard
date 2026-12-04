@@ -99,10 +99,13 @@ describe("🔴 AI とのやりとり（読むだけ）", () => {
 describe("🔴 分析に失敗した食事（2026-12-04）", () => {
   it("サーバーが失敗の印を付けた食事は「分析できませんでした」（分析中のぐるぐるにしない）", () => {
     render(<ClientMealCard meal={{
-      ...base, analyzed: false, calories: null, feedback: null, analysis_failed_at: "2026-12-04T00:00:00Z",
+      ...base, analyzed: false, calories: null, feedback: null,
+      analysis_failed_at: new Date(Date.now() - 3_600_000).toISOString(), analysis_error: "ai_credit", analysis_retries: 0,
     }} />);
     expect(screen.getByTestId("client-meal-analysis-failed")).toBeInTheDocument();
     expect(screen.getByText(i18n.t("clientDetail.mealAnalysisFailed"))).toBeInTheDocument();
+    // サーバーが分析し直すので、そう書く
+    expect(screen.getByText(i18n.t("clientDetail.mealAnalysisFailedNote"))).toBeInTheDocument();
     expect(screen.queryByText(i18n.t("clientDetail.aiAnalyzing"))).toBeNull();
   });
 
@@ -113,5 +116,8 @@ describe("🔴 分析に失敗した食事（2026-12-04）", () => {
     expect(screen.queryByText("500")).toBeNull();
     expect(screen.queryByText(dummy)).toBeNull();
     expect(screen.queryByText(i18n.t("clientDetail.mealChatShow"))).toBeNull();
+    // 印が無い（サーバーはやり直さない）ので、「自動で」とは書かない
+    expect(screen.getByText(i18n.t("clientDetail.mealAnalysisFailedNoteManual"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("clientDetail.mealAnalysisFailedNote"))).toBeNull();
   });
 });

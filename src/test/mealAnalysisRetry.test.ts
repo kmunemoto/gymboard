@@ -13,20 +13,21 @@
  * 🔴 壊しやすいもの:
  *   1. 仮の数字の説明文（5言語）が、アプリ・サーバー・DB でずれる（見分けられない行が残る）
  *   2. お客様のアプリが失敗の印を付けられる（回数の上限を通らずにサーバーへ分析させられる）
- *   3. やり直しの入口（x-cron-secret）が、予約されていない食事も分析する
+ *   3. やり直しの入口（x-cron-secret）が、cron の配った合言葉なしでも・同じ合言葉で何度でも分析する
  *   4. 残高切れ・混雑をやり直しの回数に数える（止まっている間に使い切って、AI が戻っても直らない）
  *   5. 失敗の返し方のどれかで印を付け忘れる（その食事はやり直されない）
- *   6. 残高切れを知らせない／何度も知らせる
+ *   6. 残高切れを知らせない／何度も知らせる／宛先が空のときの最初の知らせが消える
+ *   7. 🔴 終わった分析の予約を使い回す（お客様が行を戻すたびに、回数の上限を通らずに分析させられた。2026-12-04 のレビュー）
  */
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  MEAL_ANALYSIS_STALE_MS, MEAL_DUMMY_FEEDBACKS as APP_DUMMY, countsTowardMealTotals, isMealDummyFeedback, mealAnalysisState,
+  MEAL_ANALYSIS_STALE_MS, MEAL_DUMMY_FEEDBACKS as APP_DUMMY, MEAL_SERVER_RETRY_DAYS, MEAL_SERVER_RETRY_MAX,
+  countsTowardMealTotals, isMealDummyFeedback, mealAnalysisState, mealServerWillRetry,
 } from "@/lib/mealAnalysisState";
 import { MEAL_DUMMY_FEEDBACKS as SERVER_DUMMY, isMealDummyFeedback as serverIsDummy } from "../../supabase/functions/_shared/mealDummy";
 import {
-  ANALYSIS_CLEARED, RETRY_CLAIM_WINDOW_MS, analysisErrorCode, countsAsRetryFailure, isClaimedRetry, isCronRequest,
-  retryMealTypeHint,
+  ANALYSIS_CLEARED, analysisErrorCode, countsAsRetryFailure, isCronRequest, isRetryToken, retryMealTypeHint,
 } from "../../supabase/functions/_shared/mealRetry";
 import {
   AI_CREDIT_PUSH, reportAiCreditOutage, reportAiRecovered, type OpsAlertDb, type OpsPushSender,
@@ -101,6 +102,24 @@ describe("画面での分析の状態（src/lib/mealAnalysisState.ts）", () => 
     expect(mealAnalysisState({ analyzed: true, feedback: "fb", created_at: ago(30 * 86_400_000) }, now)).toBe("ok");
   });
 
+  it("🔴 「自動で分析し直します」と約束するのは、サーバーが本当にやり直すときだけ", () => {
+    const now = Date.parse("2026-12-04T05:00:00Z");
+    const failed = (over: Record<string, unknown> = {}) => ({
+      analyzed: false, analysis_failed_at: "2026-12-04T00:00:00Z", analysis_error: "ai_credit", analysis_retries: 0, ...over,
+    });
+    expect(mealServerWillRetry(failed(), now)).toBe(true);
+    expect(mealServerWillRetry(failed({ analysis_retries: MEAL_SERVER_RETRY_MAX - 1 }), now)).toBe(true);
+    // 印が無い（サーバーに届かなかった）・直しようがない・回数切れ・14日より前 → 約束しない
+    expect(mealServerWillRetry(failed({ analysis_failed_at: null }), now)).toBe(false);
+    expect(mealServerWillRetry(failed({ analysis_error: "invalid" }), now)).toBe(false);
+    expect(mealServerWillRetry(failed({ analysis_retries: MEAL_SERVER_RETRY_MAX }), now)).toBe(false);
+    expect(mealServerWillRetry(failed({ analysis_failed_at: new Date(now - MEAL_SERVER_RETRY_DAYS * 86_400_000).toISOString() }), now)).toBe(false);
+    // DB の決まりと同じ数
+    const claim = fnBody("claim_meal_analysis_retries");
+    expect(claim).toContain(`x.analysis_retries < ${MEAL_SERVER_RETRY_MAX}`);
+    expect(claim).toContain(`x.analysis_failed_at > now() - interval '${MEAL_SERVER_RETRY_DAYS} days'`);
+  });
+
   it("🔴 合計・月のまとめに入れるのは ok だけ（仮の数字 500kcal を入れない）", () => {
     expect(countsTowardMealTotals({ analyzed: true, feedback: "fb" })).toBe(true);
     expect(countsTowardMealTotals({ analyzed: true, feedback: dummy })).toBe(false);
@@ -138,21 +157,12 @@ describe("やり直しの決まり（_shared/mealRetry.ts）", () => {
     expect(isCronRequest(req("x"), null)).toBe(false);
   });
 
-  it("🔴 やり直すのは、cron がいま予約した食事だけ（失敗の印があり、予約から5分以内）", () => {
-    const now = Date.parse("2026-12-04T05:00:00Z");
-    const at = (ms: number) => new Date(now - ms).toISOString();
-    const failed = "2026-12-04T00:00:00Z";
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: at(5_000) }, now)).toBe(true);
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: at(RETRY_CLAIM_WINDOW_MS - 1) }, now)).toBe(true);
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: at(RETRY_CLAIM_WINDOW_MS) }, now)).toBe(false);
-    // 時計のずれ（DB が少し進んでいる）は1分まで
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: at(-30_000) }, now)).toBe(true);
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: at(-120_000) }, now)).toBe(false);
-    // 予約が無い・失敗の印が無い（お客様がやり直して直った）・壊れた値
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: null }, now)).toBe(false);
-    expect(isClaimedRetry({ analysis_failed_at: null, analysis_retry_at: at(5_000) }, now)).toBe(false);
-    expect(isClaimedRetry({ analysis_failed_at: failed, analysis_retry_at: "not a date" }, now)).toBe(false);
-    expect(isClaimedRetry({}, now)).toBe(false);
+  it("やり直しの合言葉は uuid の形だけ（それ以外は DB に聞くまでもなく断る）", () => {
+    expect(isRetryToken("0b6f0c3e-8a51-4b1e-9b8e-2f2d6c0a7d11")).toBe(true);
+    expect(isRetryToken("0B6F0C3E-8A51-4B1E-9B8E-2F2D6C0A7D11")).toBe(true);
+    for (const v of ["", "x", "0b6f0c3e8a514b1e9b8e2f2d6c0a7d11", "0b6f0c3e-8a51-4b1e-9b8e-2f2d6c0a7d11 ", null, undefined, 1, {}]) {
+      expect(isRetryToken(v), String(v)).toBe(false);
+    }
   });
 
   it("🔴 残高切れ（402）・混雑（429）はやり直しの回数に数えない。それ以外は数える", () => {
@@ -172,9 +182,9 @@ describe("やり直しの決まり（_shared/mealRetry.ts）", () => {
     expect(retryMealTypeHint("昼食です")).toBe("");
   });
 
-  it("成功したら消す印は、DB の4列と同じ", () => {
+  it("成功したら消す印は、DB の5列と同じ", () => {
     expect(Object.keys(ANALYSIS_CLEARED).sort()).toEqual(
-      ["analysis_error", "analysis_failed_at", "analysis_retries", "analysis_retry_at"],
+      ["analysis_error", "analysis_failed_at", "analysis_retries", "analysis_retry_at", "analysis_retry_token"],
     );
     for (const col of Object.keys(ANALYSIS_CLEARED)) {
       expect(sql).toMatch(new RegExp(`ALTER TABLE public\\.meals ADD COLUMN IF NOT EXISTS ${col}\\b`));
@@ -188,16 +198,25 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
     expect(sql).not.toMatch(/INSERT INTO public\.ops_alert_recipients/);
   });
 
+  it("🔴 出す順番（DB → 関数）を書いてある（関数だけ先に出すと、成功の更新が列の無さで全部 500 になる）", () => {
+    expect(read(MIGRATION)).toContain("出す順番: この migration → analyze-meal / meal-chat のデプロイ");
+  });
+
   it("🔴 失敗の印はアプリから書かせない（INSERT は空・UPDATE は前のまま）。サーバー・DB の管理は通す", () => {
     const body = fnBody("meals_guard_analysis");
     expect(body).toContain("IF current_user NOT IN ('authenticated', 'anon') THEN\n    RETURN NEW;");
-    const insert = body.slice(body.indexOf("IF TG_OP = 'INSERT' THEN"), body.indexOf("RETURN NEW;", body.indexOf("IF TG_OP = 'INSERT' THEN")));
+    const insertAt = body.indexOf("IF TG_OP = 'INSERT' THEN");
+    const insert = body.slice(insertAt, body.indexOf("RETURN NEW;", insertAt));
     for (const line of [
       "NEW.analysis_failed_at := NULL;", "NEW.analysis_error := NULL;", "NEW.analysis_retries := 0;", "NEW.analysis_retry_at := NULL;",
+      "NEW.analysis_retry_token := NULL;",
     ]) expect(insert).toContain(line);
-    for (const col of ["analysis_failed_at", "analysis_error", "analysis_retries", "analysis_retry_at"]) {
-      expect(body).toContain(`NEW.${col} := OLD.${col};`);
+    for (const col of Object.keys(ANALYSIS_CLEARED)) {
+      expect(insert, col).toContain(`NEW.${col} :=`);
+      expect(body, col).toContain(`NEW.${col} := OLD.${col};`);
     }
+    // 🔴 分析済みを未分析に戻させない（戻すと「止まったままの分析」に見せかけられる）
+    expect(body).toContain("IF OLD.analyzed AND NOT NEW.analyzed THEN\n    NEW.analyzed := true;");
     expect(sql).toMatch(/CREATE TRIGGER meals_guard_analysis\s+BEFORE INSERT OR UPDATE ON public\.meals\s+FOR EACH ROW EXECUTE FUNCTION public\.meals_guard_analysis\(\);/);
   });
 
@@ -219,14 +238,29 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
     expect(dummy.slice(0, dummy.indexOf("END IF;"))).not.toMatch(/\bELSE\b(?!IF)/);
   });
 
-  it("失敗の印を付ける関数: 分析済みの本物の記録には付けない。やり直しの失敗だけ数える", () => {
+  it("失敗の印を付ける関数: 分析済みの本物の記録には付けない。残高切れ・混雑のやり直しは回数を戻す。予約を終わらせる", () => {
     const body = fnBody("mark_meal_analysis_failed");
     expect(body).toContain("analysis_failed_at = coalesce(analysis_failed_at, now())");
-    expect(body).toContain("analysis_retries = analysis_retries + CASE WHEN _count_retry THEN 1 ELSE 0 END");
-    expect(body).toContain("AND (NOT analyzed OR public.is_meal_dummy_feedback(feedback))");
+    expect(body).toContain("analysis_retries = CASE WHEN _undo_retry THEN greatest(analysis_retries - 1, 0) ELSE analysis_retries END");
+    expect(body).toContain("AND (NOT analyzed OR public.is_meal_dummy_feedback(feedback));");
+    const settle = /UPDATE public\.meal_ai_usage\s+SET settled_at = now\(\)\s+WHERE meal_id = _meal_id AND kind = 'analyze' AND settled_at IS NULL;/;
+    expect(body).toMatch(settle);
+    expect(fnBody("settle_meal_analysis")).toMatch(settle);
   });
 
-  it("やり直す食事の選び方: 14日以内・失敗2回未満・9分あける・持ち主あり・直しようのない失敗は除く・同時に選ばない・最大10件", () => {
+  it("🔴 やり直しの合言葉: 1回だけ・予約から5分以内・失敗の印がある食事だけ。使ったら回数を1つ数える", () => {
+    const body = fnBody("take_meal_analysis_retry");
+    expect(body).toContain("SET analysis_retry_token = NULL,\n         analysis_retries = analysis_retries + 1");
+    for (const s of [
+      "AND analysis_retry_token = _token",
+      "AND analysis_failed_at IS NOT NULL",
+      "AND analysis_retry_at > now() - interval '5 minutes'",
+      "RETURN v_id IS NOT NULL;",
+    ]) expect(body, s).toContain(s);
+    expect(body).toContain("IF _meal_id IS NULL OR _token IS NULL THEN\n    RETURN false;");
+  });
+
+  it("やり直す食事の選び方: 14日以内・2回未満・9分あける・持ち主あり・直しようのない失敗は除く・同時に選ばない・最大10件", () => {
     const body = fnBody("claim_meal_analysis_retries");
     for (const s of [
       "x.analysis_error IS DISTINCT FROM 'invalid'",
@@ -239,11 +273,13 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
       "ORDER BY x.analysis_retry_at NULLS FIRST, x.analysis_failed_at, x.id",
       "LIMIT least(greatest(coalesce(_limit, 4), 1), 10)",
       "FOR UPDATE SKIP LOCKED",
-      "SET analysis_retry_at = now()",
+      "SET analysis_retry_at = now(),\n         analysis_retry_token = gen_random_uuid()",
+      "RETURNING m.id, m.analysis_retry_token;",
     ]) expect(body, s).toContain(s);
+    expect(body).toContain("RETURNS TABLE(meal_id uuid, retry_token uuid)");
   });
 
-  it("止まったままの分析（予約から10分たっても結果も印も無い）にも印を付けてから選ぶ", () => {
+  it("止まったままの分析（終わっていない予約から10分たっても結果も印も無い）にも印を付けてから選ぶ", () => {
     const body = fnBody("claim_meal_analysis_retries");
     const stalled = body.indexOf("analysis_error = 'stalled'");
     expect(stalled).toBeGreaterThan(-1);
@@ -253,11 +289,27 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
     expect(body).toContain("(NOT m.analyzed OR public.is_meal_dummy_feedback(m.feedback))");
   });
 
+  it("🔴 終わった予約は使わない（同じ人の・終わっていない予約だけ）。確かめたら全部終わらせる（2026-12-04 のレビュー）", () => {
+    const body = fnBody("claim_meal_analysis_retries");
+    const stalledAt = body.indexOf("analysis_error = 'stalled'");
+    const stalled = body.slice(stalledAt, body.indexOf("RETURN QUERY"));
+    expect(stalled).toContain("WHERE u.meal_id = m.id AND u.user_id = m.user_id AND u.kind = 'analyze'");
+    expect(stalled).toContain("AND u.settled_at IS NULL");
+    // a2: 印を付けたあと・選ぶ前に、10分より古い予約を全部終わらせる
+    const settle = body.indexOf("UPDATE public.meal_ai_usage\n     SET settled_at = now()\n   WHERE kind = 'analyze' AND settled_at IS NULL AND created_at < now() - interval '10 minutes';");
+    expect(settle).toBeGreaterThan(stalledAt);
+    expect(settle).toBeLessThan(body.indexOf("RETURN QUERY"));
+    expect(sql).toContain("ALTER TABLE public.meal_ai_usage ADD COLUMN IF NOT EXISTS settled_at timestamptz;");
+  });
+
   it("🔴 サーバー専用の関数は service_role だけが呼べる（お客様・未ログインは呼べない）", () => {
     for (const [name, args] of [
       ["mark_meal_analysis_failed", "uuid, text, boolean"],
+      ["settle_meal_analysis", "uuid"],
       ["claim_meal_analysis_retries", "integer"],
+      ["take_meal_analysis_retry", "uuid, uuid"],
       ["note_ops_outage", "text"],
+      ["ops_alert_delivered", "text"],
       ["resolve_ops_outage", "text"],
     ]) {
       const body = fnBody(name);
@@ -277,13 +329,18 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
     }
   });
 
-  it("知らせは始まったとき（alert）・6時間ごと（remind）だけ。同時に何本来ても1本（FOR UPDATE）", () => {
+  it("知らせは始まったとき（届くまで）・届いてから6時間ごとだけ。知らせようとするのは5分に1本（FOR UPDATE）", () => {
     const body = fnBody("note_ops_outage");
     expect(body).toContain("FOR UPDATE");
+    expect(body).toContain("SET active = true, since = now(), last_alerted_at = NULL, attempt_at = now(), updated_at = now()");
     expect(body).toContain("RETURN 'alert';");
-    expect(body).toContain("v.last_alerted_at < now() - interval '6 hours'");
-    expect(body).toContain("RETURN 'remind';");
+    expect(body).toContain("(v.last_alerted_at IS NULL OR v.last_alerted_at < now() - interval '6 hours')");
+    expect(body).toContain("AND (v.attempt_at IS NULL OR v.attempt_at < now() - interval '5 minutes')");
+    expect(body).toContain("RETURN CASE WHEN v.last_alerted_at IS NULL THEN 'alert' ELSE 'remind' END;");
     expect(body).toContain("RETURN 'quiet';");
+    // 🔴 「知らせた」にするのは届いたときだけ（ops_alert_delivered）
+    expect(body).not.toMatch(/last_alerted_at = now\(\)/);
+    expect(fnBody("ops_alert_delivered")).toContain("SET last_alerted_at = now(), updated_at = now()");
     expect(fnBody("resolve_ops_outage")).toContain("WHERE kind = _kind AND active");
   });
 
@@ -291,17 +348,25 @@ describe("DB（20261204010000_meal_analysis_retry.sql）", () => {
     expect(sql).toMatch(/UPDATE public\.meals\s+SET analysis_failed_at = now\(\),\s+analysis_error = 'app_fallback'\s+WHERE public\.is_meal_dummy_feedback\(feedback\)\s+AND analysis_failed_at IS NULL;/);
   });
 
+  it("🔴 今ある予約のうち、分析が終わった食事・もう無い食事の予約は終わらせる（未分析・仮の数字の食事の予約は残す）", () => {
+    expect(sql).toMatch(
+      /UPDATE public\.meal_ai_usage u\s+SET settled_at = now\(\)\s+WHERE u\.kind = 'analyze'\s+AND u\.settled_at IS NULL\s+AND NOT EXISTS \(SELECT 1 FROM public\.meals m\s+WHERE m\.id = u\.meal_id\s+AND \(NOT m\.analyzed OR public\.is_meal_dummy_feedback\(m\.feedback\)\)\);/,
+    );
+    // cron を登録する前に
+    expect(sql.indexOf("UPDATE public.meal_ai_usage u")).toBeLessThan(sql.indexOf("'retry-meal-analysis',"));
+  });
+
   it("🔴 cron は JWT なしで analyze-meal を呼ぶので、関数は verify_jwt = false（認証は関数の中）", () => {
     const toml = read("supabase/config.toml");
     expect(toml).toMatch(/\[functions\.analyze-meal\]\n\s+verify_jwt = false/);
   });
 
-  it("10分ごとの cron: 予約した食事ごとに analyze-meal を x-cron-secret で呼ぶ（project ref を焼き込まない）", () => {
+  it("10分ごとの cron: 選んだ食事ごとに analyze-meal を x-cron-secret と合言葉で呼ぶ（project ref を焼き込まない）", () => {
     const job = sql.slice(sql.indexOf("'retry-meal-analysis',"));
     expect(job).toContain("'*/10 * * * *'");
     expect(job).toContain("WHERE name = 'project_functions_url' LIMIT 1) || '/analyze-meal'");
     expect(job).toContain("'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret' LIMIT 1)");
-    expect(job).toContain("body := jsonb_build_object('mealId', c.meal_id)");
+    expect(job).toContain("body := jsonb_build_object('mealId', c.meal_id, 'retryToken', c.retry_token)");
     expect(job).toContain("FROM public.claim_meal_analysis_retries(4) AS c");
     expect(job).not.toMatch(/https:\/\/[a-z0-9]+\.supabase\.co/);
   });
@@ -315,9 +380,15 @@ describe("analyze-meal（やり直しの入口・失敗の印・知らせ）", (
     return i;
   };
 
-  it("やり直しは cron の秘密で見分け、cron がいま予約した食事だけ・持ち主として分析する", () => {
+  it("🔴 やり直しは cron の秘密で見分け、配られた合言葉を1回だけ使えたときだけ・持ち主として分析する", () => {
     expect(src).toContain('const retry = isCronRequest(req, Deno.env.get("CRON_SECRET"));');
-    expect(at("if (retry && !isClaimedRetry(mealRow, Date.now())) {")).toBeLessThan(at("const photoRefs = mealPhotoRefs(mealRow);"));
+    expect(src).toContain("const { mealId, mealTypeHint, quantityNote, askQuestions, retryToken } = await req.json();");
+    const take = at('await supabase.rpc("take_meal_analysis_retry", { _meal_id: mealId, _token: retryToken })');
+    expect(src.slice(take - 120, take)).toContain("isRetryToken(retryToken)");
+    const refuse = at("if (taken !== true) {");
+    expect(src.slice(refuse, refuse + 200)).toContain("status: 409");
+    expect(refuse).toBeLessThan(at("const photoRefs = mealPhotoRefs(mealRow);"));
+    expect(src).not.toContain("isClaimedRetry");
     expect(src).toContain("const userId: string | null = retry ? mealRow.user_id : callerId;");
     // お客様のアプリからは今まで通り JWT（やり直しでないときだけ）
     expect(at("if (!retry) {\n      const anonKey")).toBeLessThan(at("await authClient.auth.getUser()"));
@@ -341,25 +412,28 @@ describe("analyze-meal（やり直しの入口・失敗の印・知らせ）", (
     const ready = at("markFailed = async (code: string) => {");
     expect(at('supabase.rpc("reserve_meal_ai_call", {')).toBeLessThan(ready);
     expect(ready).toBeLessThan(at("const photoRefs = mealPhotoRefs(mealRow);"));
-    expect(src).toContain('_meal_id: mealId, _error: code, _count_retry: retry && countsAsRetryFailure(code),');
+    // やり直しが残高切れ・混雑で断られたら、合言葉を使ったときに数えた1回を戻す
+    expect(src).toContain("_meal_id: mealId, _error: code, _undo_retry: retry && !countsAsRetryFailure(code),");
     // 失敗の返し方（400・500）の直前に印
-    for (const [marker, code] of [
-      ['if (photoRefs === null) {', '"invalid"'],
+    for (const [marker, failure] of [
+      ["if (photoRefs === null) {", '"invalid"'],
       ["if (!isSafeOwnStoragePath(imagePath, userId)) {", '"invalid"'],
       ["if (resolvedImageUrls.length === 0 && !description) {", '"invalid"'],
       ["if (!stage1Result) {", '"ai_failed"'],
       ["if (!analysis) {", '"ai_failed"'],
     ] as const) {
       const block = src.slice(at(marker), src.indexOf("return new Response", at(marker)));
-      expect(block, marker).toContain(`await markFailed(${code});`);
+      expect(block, marker).toContain(`await markFailed(${failure});`);
     }
     // 投げられた失敗（署名・AI の 402/429/5xx・DB）は catch で
     const handler = src.slice(at("} catch (e: unknown) {"));
     expect(handler).toContain("if (markFailed) await markFailed(analysisErrorCode(err.status));");
   });
 
-  it("成功したら印を消す（何も食べていない記録も）", () => {
+  it("成功したら印を消し、予約を終わらせる（何も食べていない記録も）", () => {
     expect(src.match(/\.\.\.ANALYSIS_CLEARED,/g)).toHaveLength(2);
+    expect(src.match(/await settleReservation\(\);/g)).toHaveLength(2);
+    expect(src).toContain('await supabase.rpc("settle_meal_analysis", { _meal_id: mealId });');
   });
 
   it("🔴 残高切れ（402）は運営に知らせる。通ったら「戻りました」（止まっていたときだけ）", () => {
@@ -409,24 +483,41 @@ describe("🔴 運用の知らせ（_shared/opsAlert.ts）", () => {
   };
   const sender = () => vi.fn<OpsPushSender>(() => Promise.resolve(null));
 
-  it("始まったとき: 宛先全員に「止まっています」", async () => {
+  it("始まったとき: 宛先全員に「止まっています」。届いたら「知らせた」にする", async () => {
     const { fake, calls } = db({ state: "alert", recipients: [{ user_id: "u1" }, { user_id: "u2" }] });
     const send = sender();
     await reportAiCreditOutage(fake, send);
-    expect(calls).toEqual([{ fn: "note_ops_outage", args: { _kind: "ai_credit" } }]);
     expect(send).toHaveBeenCalledWith(["u1", "u2"], { ...AI_CREDIT_PUSH.alert, tag: "ops-ai_credit" });
+    expect(calls).toEqual([
+      { fn: "note_ops_outage", args: { _kind: "ai_credit" } },
+      { fn: "ops_alert_delivered", args: { _kind: "ai_credit" } },
+    ]);
   });
 
-  it("6時間たってもまだ: 「まだ止まっています」。それ以外（quiet）は送らない", async () => {
+  it("🔴 宛先が空・送れなかったら「知らせた」にしない（5分後の次の 402 でもう一度）", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const empty = db({ state: "alert", recipients: [] });
+    await reportAiCreditOutage(empty.fake, sender());
+    expect(empty.calls.map((c) => c.fn)).toEqual(["note_ops_outage"]);
+
+    const failed = db({ state: "alert", recipients: [{ user_id: "u1" }] });
+    await reportAiCreditOutage(failed.fake, vi.fn<OpsPushSender>(() => Promise.resolve("http_500")));
+    expect(failed.calls.map((c) => c.fn)).toEqual(["note_ops_outage"]);
+    errorLog.mockRestore();
+  });
+
+  it("届いてから6時間たってもまだ: 「まだ止まっています」。それ以外（quiet）は送らない", async () => {
     const remind = db({ state: "remind", recipients: [{ user_id: "u1" }] });
     const send = sender();
     await reportAiCreditOutage(remind.fake, send);
     expect(send).toHaveBeenCalledWith(["u1"], { ...AI_CREDIT_PUSH.remind, tag: "ops-ai_credit" });
+    expect(remind.calls.map((c) => c.fn)).toEqual(["note_ops_outage", "ops_alert_delivered"]);
 
     const quiet = db({ state: "quiet", recipients: [{ user_id: "u1" }] });
     const send2 = sender();
     await reportAiCreditOutage(quiet.fake, send2);
     expect(send2).not.toHaveBeenCalled();
+    expect(quiet.calls.map((c) => c.fn)).toEqual(["note_ops_outage"]);
   });
 
   it("戻ったとき: 止まっていた（始まった時刻が返る）ときだけ「戻りました」", async () => {

@@ -89,7 +89,8 @@ describe("analyze-meal: 写真は行から読み、確かめてから署名す�
   const src = code("supabase/functions/analyze-meal/index.ts");
 
   it("🔴 リクエストの imageUrl を受け取らない", () => {
-    expect(src).toMatch(/const \{ mealId, mealTypeHint, quantityNote, askQuestions \} = await req\.json\(\);/);
+    // retryToken: cron のやり直しの合言葉（2026-12-04。写真の場所ではない）
+    expect(src).toMatch(/const \{ mealId, mealTypeHint, quantityNote, askQuestions, retryToken \} = await req\.json\(\);/);
     expect(src).not.toMatch(/const \{[^}]*\bimageUrl\b[^}]*\} = await req\.json\(\)/);
   });
 

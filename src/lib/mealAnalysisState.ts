@@ -39,6 +39,10 @@ export interface MealAnalysisFields {
   feedback?: string | null;
   /** サーバーが付ける「分析に失敗した」印（2026-12-04〜） */
   analysis_failed_at?: string | null;
+  /** 失敗の種類（invalid = 写真のパスが壊れている・写真も文章も無い。サーバーはやり直さない） */
+  analysis_error?: string | null;
+  /** サーバーのやり直しの回数（2回でやめる） */
+  analysis_retries?: number | null;
   /** 記録の日時（記録したときは記録した時刻。お客様があとで変えられる） */
   created_at?: string | null;
 }
@@ -56,6 +60,23 @@ export const mealAnalysisState = (meal: MealAnalysisFields, now: number = Date.n
   if (meal.analysis_failed_at) return "failed";
   const at = meal.created_at ? Date.parse(meal.created_at) : NaN;
   return Number.isFinite(at) && now - at > MEAL_ANALYSIS_STALE_MS ? "failed" : "analyzing";
+};
+
+/** サーバーが自動で分析し直す期間（claim_meal_analysis_retries と同じ） */
+export const MEAL_SERVER_RETRY_DAYS = 14;
+/** サーバーのやり直しの回数の上限（claim_meal_analysis_retries と同じ） */
+export const MEAL_SERVER_RETRY_MAX = 2;
+
+/**
+ * 失敗した食事を、サーバーが自動で分析し直すか（画面で「自動で分析し直します」と約束してよいか）。
+ * 印があり・直しようのある失敗（invalid ではない）・やり直しが残っている・14日以内、のときだけ。
+ * 🔴 それ以外（印が無い＝サーバーに届かなかった・回数切れ等）で約束しない（2026-12-04 のレビュー）
+ */
+export const mealServerWillRetry = (meal: MealAnalysisFields, now: number = Date.now()): boolean => {
+  if (!meal.analysis_failed_at || meal.analysis_error === "invalid") return false;
+  if ((meal.analysis_retries ?? 0) >= MEAL_SERVER_RETRY_MAX) return false;
+  const at = Date.parse(meal.analysis_failed_at);
+  return Number.isFinite(at) && now - at < MEAL_SERVER_RETRY_DAYS * 86_400_000;
 };
 
 /** 1日の合計・月のまとめに入れてよいか（分析済みの本物の数字だけ） */

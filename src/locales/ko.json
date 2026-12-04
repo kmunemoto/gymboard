@@ -747,6 +747,7 @@
     "analysisFailed": {
       "title": "분석하지 못했습니다",
       "description": "AI를 일시적으로 사용할 수 없었습니다. AI를 사용할 수 있게 되면 자동으로 다시 분석합니다. 지금 다시 시도할 수도 있습니다.",
+      "descriptionManual": "AI로 분석하지 못했습니다. \"다시 분석하기\"를 눌러 주세요.",
       "retry": "다시 분석하기",
       "retrying": "분석 중..."
     },
@@ -786,8 +787,8 @@
       "datetimeChangeFailed": "일시 변경에 실패했습니다",
       "textAnalyzing": "기록했어요. AI 분석 중...",
       "analyzeLimit": "오늘의 분석 한도에 도달했어요. 잠시 후 다시 기록해 주세요",
-      "analysisFailed": "AI로 분석하지 못했습니다. 사용할 수 있게 되면 자동으로 다시 분석합니다",
-      "retryLimit": "분석 횟수 상한에 도달했습니다. AI를 사용할 수 있게 되면 자동으로 다시 분석합니다"
+      "analysisFailed": "AI로 분석하지 못했습니다",
+      "retryLimit": "분석 횟수 상한에 도달했습니다. 잠시 후 다시 시도해 주세요"
     },
     "dummyFeedback": "AI 분석에 일시적으로 연결할 수 없습니다. 샘플 데이터를 표시하고 있습니다.",
     "recordPhoto": "사진으로 기록",
@@ -1735,6 +1736,7 @@
     "aiAnalyzing": "AI 분석 중...",
     "mealAnalysisFailed": "분석하지 못했습니다",
     "mealAnalysisFailedNote": "AI를 일시적으로 사용할 수 없었습니다. 사용할 수 있게 되면 자동으로 다시 분석합니다.",
+    "mealAnalysisFailedNoteManual": "고객이 \"다시 분석하기\"를 누르면 다시 분석할 수 있습니다.",
     "nutCalories": "칼로리",
     "nutProtein": "단백질",
     "nutFat": "지방",

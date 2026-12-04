@@ -747,6 +747,7 @@
     "analysisFailed": {
       "title": "未能分析",
       "description": "AI 暂时无法使用。AI 恢复后会自动重新分析，也可以现在重试。",
+      "descriptionManual": "AI 未能分析。请点击“重新分析”。",
       "retry": "重新分析",
       "retrying": "分析中..."
     },
@@ -786,8 +787,8 @@
       "datetimeChangeFailed": "更改日期和时间失败",
       "textAnalyzing": "已记录，AI分析中...",
       "analyzeLimit": "今天的分析次数已达上限，请稍后再记录",
-      "analysisFailed": "AI 未能分析。恢复后会自动重新分析",
-      "retryLimit": "已达到分析次数上限。AI 恢复后会自动重新分析"
+      "analysisFailed": "AI 未能分析",
+      "retryLimit": "已达到分析次数上限。请稍后再试"
     },
     "dummyFeedback": "暂时无法连接 AI 分析。正在显示示例数据。",
     "recordPhoto": "用照片记录",
@@ -1735,6 +1736,7 @@
     "aiAnalyzing": "AI 分析中...",
     "mealAnalysisFailed": "未能分析",
     "mealAnalysisFailedNote": "AI 暂时无法使用。恢复后会自动重新分析。",
+    "mealAnalysisFailedNoteManual": "客户点击“重新分析”即可重新分析。",
     "nutCalories": "热量",
     "nutProtein": "蛋白质",
     "nutFat": "脂肪",

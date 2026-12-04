@@ -747,6 +747,7 @@
     "analysisFailed": {
       "title": "分析できませんでした",
       "description": "AIが一時的に使えませんでした。AIが使えるようになると、自動で分析し直します。今すぐやり直すこともできます。",
+      "descriptionManual": "AIで分析できませんでした。「もう一度分析する」を押してください。",
       "retry": "もう一度分析する",
       "retrying": "分析中..."
     },
@@ -786,8 +787,8 @@
       "datetimeChangeFailed": "日時の変更に失敗しました",
       "textAnalyzing": "記録しました。AI分析中...",
       "analyzeLimit": "今日の分析の上限に達しました。時間をおいてもう一度記録してください",
-      "analysisFailed": "AIで分析できませんでした。使えるようになると自動で分析し直します",
-      "retryLimit": "分析の回数の上限に達しました。AIが使えるようになると自動で分析し直します"
+      "analysisFailed": "AIで分析できませんでした",
+      "retryLimit": "分析の回数の上限に達しました。時間をおいてもう一度お試しください"
     },
     "dummyFeedback": "AI分析に一時的に接続できませんでした。ダミーデータを表示しています。",
     "recordPhoto": "写真で記録",
@@ -1735,6 +1736,7 @@
     "aiAnalyzing": "AI分析中...",
     "mealAnalysisFailed": "分析できませんでした",
     "mealAnalysisFailedNote": "AIが一時的に使えませんでした。使えるようになると自動で分析し直します。",
+    "mealAnalysisFailedNoteManual": "お客様が「もう一度分析する」を押すと分析し直せます。",
     "nutCalories": "カロリー",
     "nutProtein": "タンパク質",
     "nutFat": "脂質",

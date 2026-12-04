@@ -47,4 +47,6 @@ export interface MealRecord {
   created_at: string;
   /** サーバーが付ける「分析に失敗した」印（2026-12-04〜。AI が使えるようになると自動で分析し直す） */
   analysis_failed_at?: string | null;
+  analysis_error?: string | null;
+  analysis_retries?: number | null;
 }

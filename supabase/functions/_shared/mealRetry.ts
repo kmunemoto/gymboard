@@ -2,7 +2,7 @@
 //
 // 2026-12-04 に Lovable のクレジットが切れて AI が止まり、アプリが「仮の数字（500kcal）」を記録に書いていた。
 // 今は、分析に失敗した食事に「失敗の印」（meals.analysis_failed_at）を付け、pg_cron が10分ごとに
-// analyze-meal を呼んで分析し直す（x-cron-secret。claim_meal_analysis_retries がいま予約した食事だけ）。
+// analyze-meal を呼んで分析し直す（x-cron-secret ＋ やり直しの合言葉。claim_meal_analysis_retries が配る）。
 // 詳しくは supabase/migrations/20261204010000_meal_analysis_retry.sql・mem/features/meal-analysis-retry.md。
 //
 // import なし（vitest からもそのまま読める）。
@@ -13,6 +13,7 @@ export const ANALYSIS_CLEARED = {
   analysis_error: null,
   analysis_retries: 0,
   analysis_retry_at: null,
+  analysis_retry_token: null,
 } as const;
 
 /** 失敗の種類（meals.analysis_error）。AI の応答の HTTP の状態から */
@@ -22,7 +23,7 @@ export const analysisErrorCode = (status: unknown): string =>
 /**
  * サーバーのやり直しの「失敗」として数えるか。
  * 残高切れ（402）・混雑（429）は AI 側の都合で、食事のせいではない。数えると、止まっている間に
- * やり直しの回数を使い切って、AI が戻っても分析し直されなくなる
+ * やり直しの回数を使い切って、AI が戻っても分析し直されなくなる（数えない回は mark_meal_analysis_failed の _undo_retry で戻す）
  */
 export const countsAsRetryFailure = (code: string): boolean => code !== "ai_credit" && code !== "ai_busy";
 
@@ -41,24 +42,14 @@ export const isCronRequest = (req: Request, secret: string | null | undefined): 
   return timingSafeEqual(got, secret);
 };
 
-/** やり直しを始めてから、analyze-meal に届くまでに待つ長さ（これより古い予約ではやり直さない） */
-export const RETRY_CLAIM_WINDOW_MS = 5 * 60_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * cron がいま予約した食事か（失敗の印があり、claim_meal_analysis_retries が analysis_retry_at を付けてから5分以内）。
- * 🔴 やり直しの入口（x-cron-secret）は、これに当たる食事しか分析しない。秘密が漏れても、
- *    「失敗した食事を、cron の予定より少し早くやり直す」以上のことには使えない
+ * やり直しの合言葉（claim_meal_analysis_retries が配る uuid）の形か。
+ * 🔴 合言葉は take_meal_analysis_retry で1回だけ使える（予約から5分以内）。x-cron-secret が漏れても、
+ *    合言葉なしではやり直しの入口を使えず、同じ合言葉で何本も分析させることもできない
  */
-export const isClaimedRetry = (
-  row: { analysis_failed_at?: unknown; analysis_retry_at?: unknown },
-  now: number,
-): boolean => {
-  if (typeof row.analysis_failed_at !== "string" || typeof row.analysis_retry_at !== "string") return false;
-  const at = Date.parse(row.analysis_retry_at);
-  if (!Number.isFinite(at)) return false;
-  // DB とこの関数の時計のずれは1分まで許す
-  return at - now <= 60_000 && now - at < RETRY_CLAIM_WINDOW_MS;
-};
+export const isRetryToken = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 
 /** お客様が選べる食事の種類（src/lib/mealEntry.ts の MEAL_TYPE_OPTIONS と同じ） */
 const MEAL_TYPES = ["朝食", "昼食", "夕食", "間食"];

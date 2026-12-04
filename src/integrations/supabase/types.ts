@@ -1247,6 +1247,7 @@ export type Database = {
           id: number
           kind: string
           meal_id: string
+          settled_at: string | null
           user_id: string
         }
         ComputedFields: never
@@ -1255,6 +1256,7 @@ export type Database = {
           id?: never
           kind: string
           meal_id: string
+          settled_at?: string | null
           user_id: string
         }
         Update: {
@@ -1262,6 +1264,7 @@ export type Database = {
           id?: never
           kind?: string
           meal_id?: string
+          settled_at?: string | null
           user_id?: string
         }
         Relationships: []
@@ -1272,6 +1275,7 @@ export type Database = {
           analysis_failed_at: string | null
           analysis_retries: number
           analysis_retry_at: string | null
+          analysis_retry_token: string | null
           analyzed: boolean
           calories: number | null
           carbs: number | null
@@ -1295,6 +1299,7 @@ export type Database = {
           analysis_failed_at?: string | null
           analysis_retries?: number
           analysis_retry_at?: string | null
+          analysis_retry_token?: string | null
           analyzed?: boolean
           calories?: number | null
           carbs?: number | null
@@ -1317,6 +1322,7 @@ export type Database = {
           analysis_failed_at?: string | null
           analysis_retries?: number
           analysis_retry_at?: string | null
+          analysis_retry_token?: string | null
           analyzed?: boolean
           calories?: number | null
           carbs?: number | null
@@ -1787,6 +1793,7 @@ export type Database = {
       ops_alert_state: {
         Row: {
           active: boolean
+          attempt_at: string | null
           kind: string
           last_alerted_at: string | null
           since: string | null
@@ -1795,6 +1802,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           active?: boolean
+          attempt_at?: string | null
           kind: string
           last_alerted_at?: string | null
           since?: string | null
@@ -1802,6 +1810,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          attempt_at?: string | null
           kind?: string
           last_alerted_at?: string | null
           since?: string | null
@@ -2926,6 +2935,7 @@ export type Database = {
         Args: { _limit?: number }
         Returns: {
           meal_id: string
+          retry_token: string
         }[]
       }
       create_gym_with_owner: {
@@ -3192,7 +3202,7 @@ export type Database = {
         }[]
       }
       mark_meal_analysis_failed: {
-        Args: { _count_retry?: boolean; _error: string; _meal_id: string }
+        Args: { _error: string; _meal_id: string; _undo_retry?: boolean }
         Returns: undefined
       }
       member_first_unpaid_cycle_start: {
@@ -3242,6 +3252,7 @@ export type Database = {
             }[]
           }
       note_ops_outage: { Args: { _kind: string }; Returns: string }
+      ops_alert_delivered: { Args: { _kind: string }; Returns: undefined }
       read_email_batch: {
         Args: { batch_size: number; queue_name: string; vt: number }
         Returns: {
@@ -3294,8 +3305,13 @@ export type Database = {
         }
         Returns: string
       }
+      settle_meal_analysis: { Args: { _meal_id: string }; Returns: undefined }
       shares_tenant_with_me: {
         Args: { _target_user_id: string }
+        Returns: boolean
+      }
+      take_meal_analysis_retry: {
+        Args: { _meal_id: string; _token: string }
         Returns: boolean
       }
       tenant_day_booking_count: {

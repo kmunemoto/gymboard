@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
 import { autoMealType, buildMealInsert, capMealPhotos, isMealTypeOption, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
-import { countsTowardMealTotals, mealAnalysisState, type MealAnalysisState } from "@/lib/mealAnalysisState";
+import { countsTowardMealTotals, mealAnalysisState, mealServerWillRetry, type MealAnalysisState } from "@/lib/mealAnalysisState";
 import { prepareMealPhoto } from "@/lib/mealImage";
 import { fetchMyMealChatSummaries, readFunctionErrorCode, summarizeMealChats, type MealChatSummary, type MealChatUpdate } from "@/lib/mealChat";
 import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
@@ -74,6 +74,8 @@ interface Meal {
   dishes?: DishDetail[] | null;
   /** サーバーが付ける「分析に失敗した」印（2026-12-04〜。AI が使えるようになると自動で分析し直す） */
   analysis_failed_at?: string | null;
+  analysis_error?: string | null;
+  analysis_retries?: number | null;
 }
 
 const PFC_GOALS = { p: 30, f: 20, c: 50 };
@@ -586,7 +588,9 @@ const CustomerMeals = () => {
                           <AlertCircle className="w-4 h-4 text-warning shrink-0" />
                           {t("meals.analysisFailed.title")}
                         </p>
-                        <p className="text-xs text-muted-foreground leading-relaxed">{t("meals.analysisFailed.description")}</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {mealServerWillRetry(meal) ? t("meals.analysisFailed.description") : t("meals.analysisFailed.descriptionManual")}
+                        </p>
                         <Button
                           size="sm"
                           variant="outline"

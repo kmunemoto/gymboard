@@ -8,7 +8,7 @@ import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
 import { MealChatLog } from "@/components/meals/MealChatLog";
 import { mealPhotoPaths } from "@/lib/mealEntry";
 import { fetchMealChat, type MealChatMessage } from "@/lib/mealChat";
-import { mealAnalysisState } from "@/lib/mealAnalysisState";
+import { mealAnalysisState, mealServerWillRetry } from "@/lib/mealAnalysisState";
 import type { MealRecord } from "./types";
 
 /**
@@ -79,7 +79,9 @@ export const ClientMealCard = ({ meal }: { meal: MealRecord }) => {
               <AlertCircle className="w-3.5 h-3.5 text-warning shrink-0" />
               {t("clientDetail.mealAnalysisFailed")}
             </p>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">{t("clientDetail.mealAnalysisFailedNote")}</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {mealServerWillRetry(meal) ? t("clientDetail.mealAnalysisFailedNote") : t("clientDetail.mealAnalysisFailedNoteManual")}
+            </p>
           </div>
         ) : (
           <div className="p-3 flex items-center gap-2 text-muted-foreground">

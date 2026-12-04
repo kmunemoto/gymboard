@@ -8,7 +8,7 @@ import {
   cleanMealText, cleanQuestions, cleanUnsure, dishListText, mealPhotoRefs, questionsMessage, stage1UserText,
 } from "../_shared/mealInput.ts";
 import {
-  ANALYSIS_CLEARED, analysisErrorCode, countsAsRetryFailure, isClaimedRetry, isCronRequest, retryMealTypeHint,
+  ANALYSIS_CLEARED, analysisErrorCode, countsAsRetryFailure, isCronRequest, isRetryToken, retryMealTypeHint,
 } from "../_shared/mealRetry.ts";
 import { reportAiCreditOutage, reportAiRecovered, type OpsAlertDb } from "../_shared/opsAlert.ts";
 import { sendOpsPush } from "../_shared/opsPush.ts";
@@ -50,8 +50,8 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-    // ---- やり直し（pg_cron が10分ごとに呼ぶ。x-cron-secret）----
-    // 失敗の印のある食事を、持ち主として分析し直す。🔴 cron がいま予約した食事だけ（下の isClaimedRetry）
+    // ---- やり直し（pg_cron が10分ごとに呼ぶ。x-cron-secret ＋ やり直しの合言葉）----
+    // 失敗の印のある食事を、持ち主として分析し直す。🔴 合言葉は1回だけ使える（下の take_meal_analysis_retry）
     const retry = isCronRequest(req, Deno.env.get("CRON_SECRET"));
 
     // ---- AUTH: verify caller JWT（お客様のアプリから）----
@@ -80,7 +80,7 @@ serve(async (req) => {
     // askQuestions: 新しいアプリだけが true を送る。AI の質問（会話の最初の発言）は、会話を見られるアプリのときだけ残す
     //    （古いアプリのお客様には見えず答えられない。トレーナーには答えの無い質問だけが並んでしまう）。
     //    やり直し（cron）は送らない＝質問は残さない（お客様が待っていない時に、後から質問を出さない）
-    const { mealId, mealTypeHint, quantityNote, askQuestions } = await req.json();
+    const { mealId, mealTypeHint, quantityNote, askQuestions, retryToken } = await req.json();
     if (!mealId) {
       return new Response(JSON.stringify({ error: "mealId required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -100,12 +100,19 @@ serve(async (req) => {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    // 🔴 やり直しは、cron がいま予約した食事だけ（失敗の印があり、予約から5分以内）。
-    //    x-cron-secret が漏れても、「失敗した食事を cron の予定より少し早くやり直す」以上には使えない
-    if (retry && !isClaimedRetry(mealRow, Date.now())) {
-      return new Response(JSON.stringify({ error: "Not a retry target" }), {
-        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    // 🔴 やり直しは、cron が配った合言葉を1回だけ使える（失敗の印があり、予約から5分以内）。
+    //    x-cron-secret が漏れても、合言葉なしでは使えず、同じ合言葉で何本も分析させることもできない。
+    //    使ったらやり直しを1回と数える（関数が時間切れで落ちても数える。残高切れ・混雑は下の markFailed が戻す）
+    if (retry) {
+      const { data: taken, error: takeErr } = isRetryToken(retryToken)
+        ? await supabase.rpc("take_meal_analysis_retry", { _meal_id: mealId, _token: retryToken })
+        : { data: false, error: null };
+      if (takeErr) console.error("[analyze-meal] could not take the retry:", takeErr.message);
+      if (taken !== true) {
+        return new Response(JSON.stringify({ error: "Not a retry target" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
     // やり直しは食事の持ち主として分析する（写真は持ち主のフォルダの中だけ・記録は持ち主の行だけ）
     const userId: string | null = retry ? mealRow.user_id : callerId;
@@ -140,17 +147,25 @@ serve(async (req) => {
     }
 
     // ここから先の失敗には「失敗の印」を付ける（AI が使えるようになったら、サーバーが分析し直す）。
-    // やり直し（cron）の失敗は回数に数える（残高切れ・混雑は数えない。countsAsRetryFailure）
+    // その食事の予約も「終わった」にする（止まったままの分析として、もう一度拾わせない）。
+    // やり直し（cron）が残高切れ・混雑で断られたら、やり直しの回数を戻す（countsAsRetryFailure）
     markFailed = async (code: string) => {
       try {
         const { error } = await supabase.rpc("mark_meal_analysis_failed", {
-          _meal_id: mealId, _error: code, _count_retry: retry && countsAsRetryFailure(code),
+          _meal_id: mealId, _error: code, _undo_retry: retry && !countsAsRetryFailure(code),
         });
         if (error) console.error("[analyze-meal] could not mark the failure:", error.message);
       } catch (e) {
         // 印を付けられなくても、応答は今まで通り返す（止まったままの分析は cron が拾う: claim_meal_analysis_retries の a）
         console.error("[analyze-meal] could not mark the failure:", e instanceof Error ? e.message : e);
       }
+    };
+    // 成功したら、その食事の予約を「終わった」にする。
+    // 🔴 終わらせないと、お客様が行を消して同じ id で入れ直したときなどに、cron が「止まったままの分析」と
+    //    見なして、回数の上限を通らずに分析し直してしまう（2026-12-04 のレビュー）。失敗しても cron が10分後に終わらせる
+    const settleReservation = async () => {
+      const { error } = await supabase.rpc("settle_meal_analysis", { _meal_id: mealId });
+      if (error) console.error("[analyze-meal] could not settle the reservation:", error.message);
     };
 
     // 写真の場所は食事の行から読む（リクエストの値は信じない）。1回の食事に最大10枚（image_urls）。
@@ -245,6 +260,7 @@ serve(async (req) => {
       }).eq("id", mealId).eq("user_id", userId);
       if (zeroErr) throw new Error("Database update failed");
       console.log(`[analyze-meal] models stage1=${stage1.model} nothing eaten${retry ? " (retry)" : ""}`);
+      await settleReservation();
       await reportAiRecovered(ops, sendOpsPush);
       return new Response(JSON.stringify({
         success: true, analysis: { ...zero, meal_type: typeHint || "食事", dishes: [], feedback: NOTHING_EATEN_FEEDBACK, questions: [] },
@@ -309,6 +325,7 @@ serve(async (req) => {
       throw new Error("Database update failed");
     }
 
+    await settleReservation();
     // AI が止まっていたなら、運営に「戻りました」を知らせる（止まっていなければ何もしない）
     await reportAiRecovered(ops, sendOpsPush);
 

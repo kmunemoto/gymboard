@@ -4,7 +4,9 @@
 // 402 は AI Gateway の記録に残らず、お客様から「カロリーが反映されていない」と連絡が来るまで
 // 約6時間半、誰も気づけなかった。
 //
-// - 402 を見たら note_ops_outage('ai_credit')。始まったとき1回・その後6時間ごとに知らせる
+// - 402 を見たら note_ops_outage('ai_credit')。始まったとき・その後6時間ごとに知らせる。
+//   🔴 届いたときだけ ops_alert_delivered で「知らせた」にする（宛先が空・送れなかったら、5分後の次の 402 でもう一度。
+//   2026-12-04 のレビュー: 先に「知らせた」にすると、宛先を入れる前の最初の知らせが消え、次は6時間後になっていた）
 // - 分析・会話が通ったら resolve_ops_outage('ai_credit')。止まっていたなら「戻りました」を知らせる
 // - 宛先は ops_alert_recipients（本番で入れる。リポジトリは public なので、ここには書かない）
 // - 知らせに失敗しても、呼んだ側（分析・会話）は止めない（ログだけ）
@@ -49,24 +51,29 @@ export const AI_CREDIT_PUSH = {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-async function pushToOps(db: OpsAlertDb, push: OpsPush, send: OpsPushSender): Promise<void> {
+/** 宛先全員にプッシュを送る。送れたら true */
+async function pushToOps(db: OpsAlertDb, push: OpsPush, send: OpsPushSender): Promise<boolean> {
   const { data, error } = await db.from("ops_alert_recipients").select("user_id");
   if (error) {
     console.error("[ops-alert] could not read recipients:", error.message);
-    return;
+    return false;
   }
   const ids = (Array.isArray(data) ? data : [])
     .map((r) => (r as { user_id?: unknown }).user_id)
     .filter((id): id is string => typeof id === "string" && id !== "");
   if (ids.length === 0) {
     console.error("[ops-alert] no recipients (ops_alert_recipients is empty)");
-    return;
+    return false;
   }
   const failed = await send(ids, { ...push, tag: `ops-${AI_CREDIT_KIND}` });
-  if (failed) console.error("[ops-alert] push failed:", failed);
+  if (failed) {
+    console.error("[ops-alert] push failed:", failed);
+    return false;
+  }
+  return true;
 }
 
-/** AI が残高切れ（402）で断ったとき。知らせるのは始まったときと、その後6時間ごとだけ */
+/** AI が残高切れ（402）で断ったとき。知らせるのは始まったとき（届くまで）と、届いてから6時間ごとだけ */
 export async function reportAiCreditOutage(db: OpsAlertDb, send: OpsPushSender): Promise<void> {
   try {
     const { data, error } = await db.rpc("note_ops_outage", { _kind: AI_CREDIT_KIND });
@@ -74,8 +81,12 @@ export async function reportAiCreditOutage(db: OpsAlertDb, send: OpsPushSender):
       console.error("[ops-alert] note_ops_outage failed:", error.message);
       return;
     }
-    if (data === "alert") await pushToOps(db, AI_CREDIT_PUSH.alert, send);
-    else if (data === "remind") await pushToOps(db, AI_CREDIT_PUSH.remind, send);
+    const push = data === "alert" ? AI_CREDIT_PUSH.alert : data === "remind" ? AI_CREDIT_PUSH.remind : null;
+    if (!push) return;
+    if (await pushToOps(db, push, send)) {
+      const { error: doneErr } = await db.rpc("ops_alert_delivered", { _kind: AI_CREDIT_KIND });
+      if (doneErr) console.error("[ops-alert] ops_alert_delivered failed:", doneErr.message);
+    }
   } catch (e) {
     console.error("[ops-alert] reportAiCreditOutage:", errorText(e));
   }

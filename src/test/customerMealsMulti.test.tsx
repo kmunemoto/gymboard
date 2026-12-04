@@ -374,7 +374,7 @@ describe("🔴 AI の分析に失敗したとき（2026-12-04: クレジット�
   const failedRow = (over: Row = {}): Row =>
     meal({
       id: "failed", analyzed: false, calories: null, protein: null, fat: null, carbs: null, fiber: null, feedback: null,
-      analysis_failed_at: "2026-12-04T00:00:00Z", ...over,
+      analysis_failed_at: new Date(Date.now() - 3_600_000).toISOString(), analysis_error: "ai_credit", analysis_retries: 0, ...over,
     });
 
   it("🔴 仮の数字を書かない。その食事は「分析できませんでした」になり、もう一度分析できる", async () => {
@@ -449,5 +449,17 @@ describe("🔴 AI の分析に失敗したとき（2026-12-04: クレジット�
     render(<CustomerMeals />);
     expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(1);
     expect(screen.getByText(t("meals.aiAnalyzing"))).toBeInTheDocument();
+  });
+
+  it("🔴 サーバーが自動で分析し直すときだけ、そう約束する（それ以外は「もう一度分析する」を押してもらう）", async () => {
+    db.meals = [
+      failedRow({ id: "auto" }),
+      failedRow({ id: "invalid", analysis_error: "invalid" }),
+      meal({ id: "stale", analyzed: false, calories: null, feedback: null, created_at: new Date(Date.now() - 11 * 60_000).toISOString() }),
+    ];
+    render(<CustomerMeals />);
+    expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(3);
+    expect(screen.getAllByText(t("meals.analysisFailed.description"))).toHaveLength(1);
+    expect(screen.getAllByText(t("meals.analysisFailed.descriptionManual"))).toHaveLength(2);
   });
 });

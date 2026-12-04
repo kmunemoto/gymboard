@@ -148,7 +148,7 @@ describe("analyze-meal のつなぎ方", () => {
   });
 
   it("デプロイの確認用の印（x-gymboard-build）を新しくしている", () => {
-    expect(src).toContain('const BUILD = "2026-12-02-meal-photos-text";');
+    expect(src).toContain('const BUILD = "2026-12-04-meal-retry";');
   });
 
   it("429・402 の案内（今まで通り）は残っている", () => {

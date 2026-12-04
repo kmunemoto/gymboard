@@ -14,6 +14,8 @@
  *   6. AI が記録を直したのに画面の数字が古いまま
  *   7. 送れなかった発言が消えて、書いた文も失われる
  *   8. 🔴 別の食事の会話を開いたとき、前の食事の「考えています」・返事・入力が入り込む
+ *   9. 🔴 AI の分析に失敗したとき、仮の数字（500kcal）を記録に書く（2026-12-04 にクレジット切れで全部 500kcal になった）
+ *  10. 分析に失敗した食事・古いアプリの仮の数字の食事を、1日の合計に入れる／やり直せない
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
@@ -178,11 +180,13 @@ describe("🔴 写真を何枚かまとめて（1回の食事として）", () =
     expect(db.uploads).toHaveLength(2);
     expect(db.uploads[0]).toMatch(new RegExp(`^${UID}/\\d+-0-a\\.jpg$`));
     expect(db.uploads[1]).toMatch(new RegExp(`^${UID}/\\d+-1-c\\.jpg$`));
-    expect(db.inserted).toEqual([
-      { user_id: UID, image_url: db.uploads[0], image_urls: db.uploads, description: null, tenant_id: "t1" },
-    ]);
     // 🔴 写真・文章は送らない（analyze-meal は行から読む）
     const [name, opts] = invoke.mock.calls[0] as [string, { body: Row }];
+    // 選んだ食事の種類も行に入れる（分析に失敗しても「昼食」などと出し、サーバーのやり直しの手がかりにする）
+    expect(["朝食", "昼食", "夕食", "間食"]).toContain(opts.body.mealTypeHint);
+    expect(db.inserted).toEqual([
+      { user_id: UID, image_url: db.uploads[0], image_urls: db.uploads, description: null, meal_type: opts.body.mealTypeHint, tenant_id: "t1" },
+    ]);
     expect(name).toBe("analyze-meal");
     expect(Object.keys(opts.body).sort()).toEqual(["askQuestions", "mealId", "mealTypeHint"]);
     expect(opts.body.mealId).toBe("new-meal");
@@ -225,8 +229,9 @@ describe("🔴 文章で記録（写真を撮り忘れたとき）", () => {
 
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     expect(db.uploads).toEqual([]);
+    const [, opts] = invoke.mock.calls[0] as [string, { body: Row }];
     expect(db.inserted).toEqual([
-      { user_id: UID, image_url: "", image_urls: null, description: "醤油ラーメンと餃子6個", tenant_id: "t1" },
+      { user_id: UID, image_url: "", image_urls: null, description: "醤油ラーメンと餃子6個", meal_type: opts.body.mealTypeHint, tenant_id: "t1" },
     ]);
     expect(toastSuccess).toHaveBeenCalledWith(t("meals.toast.textAnalyzing"));
   });
@@ -361,5 +366,100 @@ describe("分析の回数の上限", () => {
     expect(db.deleted).toEqual(["new-meal"]);
     expect(db.removed).toEqual([db.uploads]);
     expect(db.updated).toEqual([]);
+  });
+});
+
+describe("🔴 AI の分析に失敗したとき（2026-12-04: クレジット切れで全部 500kcal になった）", () => {
+  const DUMMY = "AI分析に一時的に接続できませんでした。ダミーデータを表示しています。";
+  const failedRow = (over: Row = {}): Row =>
+    meal({
+      id: "failed", analyzed: false, calories: null, protein: null, fat: null, carbs: null, fiber: null, feedback: null,
+      analysis_failed_at: new Date(Date.now() - 3_600_000).toISOString(), analysis_error: "ai_credit", analysis_retries: 0, ...over,
+    });
+
+  it("🔴 仮の数字を書かない。その食事は「分析できませんでした」になり、もう一度分析できる", async () => {
+    invoke.mockResolvedValue({ data: null, error: { context: { json: () => Promise.resolve({ error: "クレジットが不足しています。" }) } } });
+    // サーバーに届かず失敗の印も付かなかった場合（読み直しても分析中のまま）でも、この画面では失敗として出す
+    db.meals = [meal({ id: "new-meal", analyzed: false, calories: null, feedback: null, created_at: new Date().toISOString() })];
+    render(<CustomerMeals />);
+    pickPhotos([file("a.jpg")]);
+    await screen.findByRole("dialog");
+    fireEvent.click(startButton());
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.toast.analysisFailed")));
+    expect(db.updated).toEqual([]);
+    expect(toastInfo).not.toHaveBeenCalledWith(t("meals.toast.dummyResult"));
+    expect(db.deleted).toEqual([]);
+    expect(await screen.findByTestId("meal-analysis-failed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t("meals.analysisFailed.retry") })).toBeEnabled();
+  });
+
+  it("サーバーが失敗の印を付けた食事・古いアプリの仮の数字の食事は「分析できませんでした」。数字を出さず、1日の合計に入れない", async () => {
+    db.meals = [
+      meal({ id: "ok", calories: 700, protein: 30, fat: 20, carbs: 90 }),
+      failedRow(),
+      meal({ id: "dummy", calories: 500, protein: 20, fat: 15, carbs: 60, fiber: 5, feedback: DUMMY }),
+    ];
+    render(<CustomerMeals />);
+    expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(2);
+    expect(screen.getAllByText("700").length).toBeGreaterThan(0);
+    expect(screen.queryByText("1,200")).toBeNull();
+    expect(screen.queryByText("500")).toBeNull();
+    expect(screen.queryByText(DUMMY)).toBeNull();
+    // 失敗した食事では AI との会話を出さない（数字が無い・偽の数字を直させない）
+    expect(screen.getAllByText(t("meals.aiAdvice"))).toHaveLength(1);
+  });
+
+  it("「もう一度分析する」で analyze-meal を呼び直す（写真・文章は送らない）。通ったら知らせて読み直す", async () => {
+    db.meals = [failedRow({ meal_type: "昼食" })];
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByRole("button", { name: t("meals.analysisFailed.retry") }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(t("meals.toast.analysisComplete")));
+    expect(invoke).toHaveBeenCalledTimes(1);
+    const [name, opts] = invoke.mock.calls[0] as [string, { body: Row }];
+    expect(name).toBe("analyze-meal");
+    expect(opts.body).toEqual({ mealId: "failed", mealTypeHint: "昼食", askQuestions: true });
+    expect(db.updated).toEqual([]);
+  });
+
+  it("やり直しで回数の上限に達しても、記録は消さない（AI が使えるようになればサーバーが分析し直す）", async () => {
+    invoke.mockResolvedValue({ data: null, error: { context: { json: () => Promise.resolve({ code: "analyze_limit" }) } } });
+    db.meals = [failedRow()];
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByRole("button", { name: t("meals.analysisFailed.retry") }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.toast.retryLimit")));
+    expect(db.deleted).toEqual([]);
+    expect(db.removed).toEqual([]);
+    expect(db.updated).toEqual([]);
+  });
+
+  it("やり直しでもまた失敗したら、そう知らせる（仮の数字は書かない）", async () => {
+    invoke.mockResolvedValue({ data: null, error: { context: { json: () => Promise.resolve({ error: "クレジットが不足しています。" }) } } });
+    db.meals = [failedRow()];
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByRole("button", { name: t("meals.analysisFailed.retry") }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("meals.toast.analysisFailed")));
+    expect(db.updated).toEqual([]);
+  });
+
+  it("記録から10分たっても結果も印も無い食事（分析がサーバーに届かなかった）も、もう一度分析できる。直後なら分析中のまま", async () => {
+    db.meals = [
+      meal({ id: "stale", analyzed: false, calories: null, feedback: null, created_at: new Date(Date.now() - 11 * 60_000).toISOString() }),
+      meal({ id: "fresh", analyzed: false, calories: null, feedback: null, created_at: new Date().toISOString() }),
+    ];
+    render(<CustomerMeals />);
+    expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(1);
+    expect(screen.getByText(t("meals.aiAnalyzing"))).toBeInTheDocument();
+  });
+
+  it("🔴 サーバーが自動で分析し直すときだけ、そう約束する（それ以外は「もう一度分析する」を押してもらう）", async () => {
+    db.meals = [
+      failedRow({ id: "auto" }),
+      failedRow({ id: "invalid", analysis_error: "invalid" }),
+      meal({ id: "stale", analyzed: false, calories: null, feedback: null, created_at: new Date(Date.now() - 11 * 60_000).toISOString() }),
+    ];
+    render(<CustomerMeals />);
+    expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(3);
+    expect(screen.getAllByText(t("meals.analysisFailed.description"))).toHaveLength(1);
+    expect(screen.getAllByText(t("meals.analysisFailed.descriptionManual"))).toHaveLength(2);
   });
 });

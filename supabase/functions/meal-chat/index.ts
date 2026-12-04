@@ -6,6 +6,9 @@ import {
   MEAL_CHAT_HISTORY, MEAL_CHAT_LIMITS, buildMealChatSystem, normalizeChatMessage, parseMealChatReply, sanitizeDishes,
   totalsOf,
 } from "../_shared/mealChat.ts";
+import { isMealDummyFeedback } from "../_shared/mealDummy.ts";
+import { reportAiCreditOutage, reportAiRecovered, type OpsAlertDb } from "../_shared/opsAlert.ts";
+import { sendOpsPush } from "../_shared/opsPush.ts";
 
 // 食事ごとの AI との会話（2026-12-02）。中身の決まりは _shared/mealChat.ts。
 //
@@ -17,7 +20,7 @@ import {
 // - 写真は AI に渡さない（料理の一覧で足りる。速さと費用のため）＝ Storage は触らない
 
 // どの版が動いているかを外から確かめるための印（mem/ops/edge-function-deploy.md）
-const BUILD = "2026-12-02-meal-chat";
+const BUILD = "2026-12-04-meal-chat";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -41,6 +44,9 @@ const photoCount = (row: { image_url?: unknown; image_urls?: unknown }): number 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
+  // 運用の知らせ（AI の残高切れ・2026-12-04）に使う。サーバーの鍵で作った client
+  let opsDb: OpsAlertDb | null = null;
+
   try {
     // ---- AUTH: verify caller JWT ----
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -59,6 +65,8 @@ serve(async (req) => {
     if (!mealId || !message) return json({ error: "mealId and message required", code: "bad_request" }, 400);
 
     const supabase = createClient(supabaseUrl, serviceKey);
+    const ops = supabase as unknown as OpsAlertDb;
+    opsDb = ops;
 
     // ---- OWNERSHIP CHECK（話せるのは記録した本人だけ）----
     const { data: meal, error: mealErr } = await supabase
@@ -68,7 +76,11 @@ serve(async (req) => {
       .maybeSingle();
     if (mealErr || !meal) return json({ error: "Meal not found" }, 404);
     if (meal.user_id !== userId) return json({ error: "Forbidden" }, 403);
-    if (!meal.analyzed) return json({ error: "分析が終わってからお試しください。", code: "not_analyzed" }, 409);
+    // 古いアプリが書いた仮の数字（500kcal。AI の分析に失敗した行）は「分析が終わっていない」扱い（2026-12-04）。
+    // 偽の数字を本物として直させない。サーバーが分析し直したら話せる
+    if (!meal.analyzed || isMealDummyFeedback(meal.feedback)) {
+      return json({ error: "分析が終わってからお試しください。", code: "not_analyzed" }, 409);
+    }
     if (!meal.tenant_id) return json({ error: "Meal has no gym", code: "bad_request" }, 400);
 
     // ---- 回数の上限（AI を呼ぶ前に1回分を予約する。上限は MEAL_CHAT_LIMITS と DB の reserve_meal_ai_call で同じ）----
@@ -169,6 +181,8 @@ serve(async (req) => {
     if (insErr) console.error("[meal-chat] could not save messages for meal " + mealId + ":", insErr.message);
 
     console.log(`[meal-chat] model=${ask.model} updated=${updated}`);
+    // AI が止まっていたなら、運営に「戻りました」を知らせる（止まっていなければ何もしない）
+    await reportAiRecovered(ops, sendOpsPush);
     return json({ success: true, reply: ask.result.reply, updated, meal: mealOut, model: ask.model });
   } catch (e: unknown) {
     console.error("meal-chat error:", e);
@@ -177,6 +191,8 @@ serve(async (req) => {
       return json({ error: "AIが混み合っています。しばらく待ってから再試行してください。", code: "ai_busy" }, 429);
     }
     if (err.status === 402) {
+      // 🔴 AI の残高切れ。402 は AI Gateway の記録に残らないので、運営のスマホに知らせる（_shared/opsAlert.ts）
+      if (opsDb) await reportAiCreditOutage(opsDb, sendOpsPush);
       return json({ error: "クレジットが不足しています。", code: "ai_credit" }, 402);
     }
     return json({ error: err.message || "Unknown error", code: "failed" }, 500);

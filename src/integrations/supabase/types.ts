@@ -1247,6 +1247,7 @@ export type Database = {
           id: number
           kind: string
           meal_id: string
+          settled_at: string | null
           user_id: string
         }
         ComputedFields: never
@@ -1255,6 +1256,7 @@ export type Database = {
           id?: never
           kind: string
           meal_id: string
+          settled_at?: string | null
           user_id: string
         }
         Update: {
@@ -1262,12 +1264,18 @@ export type Database = {
           id?: never
           kind?: string
           meal_id?: string
+          settled_at?: string | null
           user_id?: string
         }
         Relationships: []
       }
       meals: {
         Row: {
+          analysis_error: string | null
+          analysis_failed_at: string | null
+          analysis_retries: number
+          analysis_retry_at: string | null
+          analysis_retry_token: string | null
           analyzed: boolean
           calories: number | null
           carbs: number | null
@@ -1287,6 +1295,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          analysis_error?: string | null
+          analysis_failed_at?: string | null
+          analysis_retries?: number
+          analysis_retry_at?: string | null
+          analysis_retry_token?: string | null
           analyzed?: boolean
           calories?: number | null
           carbs?: number | null
@@ -1305,6 +1318,11 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          analysis_error?: string | null
+          analysis_failed_at?: string | null
+          analysis_retries?: number
+          analysis_retry_at?: string | null
+          analysis_retry_token?: string | null
           analyzed?: boolean
           calories?: number | null
           carbs?: number | null
@@ -1755,6 +1773,50 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ops_alert_recipients: {
+        Row: {
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      ops_alert_state: {
+        Row: {
+          active: boolean
+          attempt_at: string | null
+          kind: string
+          last_alerted_at: string | null
+          since: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          attempt_at?: string | null
+          kind: string
+          last_alerted_at?: string | null
+          since?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          attempt_at?: string | null
+          kind?: string
+          last_alerted_at?: string | null
+          since?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       profiles: {
         Row: {
@@ -2869,6 +2931,13 @@ export type Database = {
       }
       claim_my_profile: { Args: Record<PropertyKey, never>; Returns: boolean }
       compute_rank_for_level: { Args: { _level: number }; Returns: string }
+      claim_meal_analysis_retries: {
+        Args: { _limit?: number }
+        Returns: {
+          meal_id: string
+          retry_token: string
+        }[]
+      }
       create_gym_with_owner: {
         Args: {
           _muscle_groups?: string[]
@@ -3096,6 +3165,7 @@ export type Database = {
         Args: { p_tenant_id: string; p_user_id: string }
         Returns: boolean
       }
+      is_meal_dummy_feedback: { Args: { _feedback: string }; Returns: boolean }
       is_staff_of_user: { Args: { p_user_id: string }; Returns: boolean }
       is_staff_somewhere: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_tenant_member: {
@@ -3130,6 +3200,10 @@ export type Database = {
           logo_url: string
           primary_color: string
         }[]
+      }
+      mark_meal_analysis_failed: {
+        Args: { _error: string; _meal_id: string; _undo_retry?: boolean }
+        Returns: undefined
       }
       member_first_unpaid_cycle_start: {
         Args: { p_tenant_id: string; p_user_id: string }
@@ -3177,6 +3251,8 @@ export type Database = {
               window_start: string
             }[]
           }
+      note_ops_outage: { Args: { _kind: string }; Returns: string }
+      ops_alert_delivered: { Args: { _kind: string }; Returns: undefined }
       read_email_batch: {
         Args: { batch_size: number; queue_name: string; vt: number }
         Returns: {
@@ -3215,6 +3291,7 @@ export type Database = {
         Args: { p_booking_date: string; p_tenant_id: string }
         Returns: number
       }
+      resolve_ops_outage: { Args: { _kind: string }; Returns: string }
       save_announcement: {
         Args: {
           p_body: string
@@ -3228,8 +3305,13 @@ export type Database = {
         }
         Returns: string
       }
+      settle_meal_analysis: { Args: { _meal_id: string }; Returns: undefined }
       shares_tenant_with_me: {
         Args: { _target_user_id: string }
+        Returns: boolean
+      }
+      take_meal_analysis_retry: {
+        Args: { _meal_id: string; _token: string }
         Returns: boolean
       }
       tenant_day_booking_count: {

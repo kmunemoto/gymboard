@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Beef, ChevronDown, Droplets, Flame, Leaf, NotebookPen, Wheat } from "lucide-react";
+import { AlertCircle, Beef, ChevronDown, Droplets, Flame, Leaf, NotebookPen, Wheat } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DumbbellLoader } from "@/components/ui/dumbbell-loader";
@@ -8,16 +8,19 @@ import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
 import { MealChatLog } from "@/components/meals/MealChatLog";
 import { mealPhotoPaths } from "@/lib/mealEntry";
 import { fetchMealChat, type MealChatMessage } from "@/lib/mealChat";
+import { mealAnalysisState, mealServerWillRetry } from "@/lib/mealAnalysisState";
 import type { MealRecord } from "./types";
 
 /**
  * お客様詳細の食事タブの1件（トレーナーの画面）。
  * 2026-12-02〜: 写真が何枚か（横にめくれる）・文章だけの記録・お客様のメモ・AI とのやりとり（読むだけ）。
  * やりとりは開いたときに読む（一覧を開くたびに全部の食事の会話を読まない）。
+ * 2026-12-04〜: 分析に失敗した食事（古いアプリが書いた仮の数字の行も）は数字を出さず「分析できませんでした」。
  */
 export const ClientMealCard = ({ meal }: { meal: MealRecord }) => {
   const { t } = useTranslation();
   const hasPhotos = mealPhotoPaths(meal).length > 0;
+  const state = mealAnalysisState(meal);
   const dateLabel = new Date(meal.created_at).toLocaleDateString("ja-JP", {
     month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo",
   });
@@ -53,7 +56,7 @@ export const ClientMealCard = ({ meal }: { meal: MealRecord }) => {
           </div>
         )}
 
-        {meal.analyzed ? (
+        {state === "ok" ? (
           <div className="p-3 space-y-2">
             <div className="grid grid-cols-5 gap-1 text-center">
               <div><Flame className="w-3.5 h-3.5 mx-auto text-destructive" /><p className="text-[10px] text-muted-foreground">{t("clientDetail.nutCalories")}</p><p className="text-xs font-bold">{meal.calories ?? 0}</p></div>
@@ -69,6 +72,16 @@ export const ClientMealCard = ({ meal }: { meal: MealRecord }) => {
               </div>
             )}
             <MealChatHistory mealId={meal.id} />
+          </div>
+        ) : state === "failed" ? (
+          <div className="p-3 space-y-1" data-testid="client-meal-analysis-failed">
+            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-warning shrink-0" />
+              {t("clientDetail.mealAnalysisFailed")}
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {mealServerWillRetry(meal) ? t("clientDetail.mealAnalysisFailedNote") : t("clientDetail.mealAnalysisFailedNoteManual")}
+            </p>
           </div>
         ) : (
           <div className="p-3 flex items-center gap-2 text-muted-foreground">

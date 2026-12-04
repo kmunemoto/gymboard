@@ -2929,8 +2929,6 @@ export type Database = {
         Args: { p_option_id: string; p_user_id: string }
         Returns: boolean
       }
-      claim_my_profile: { Args: Record<PropertyKey, never>; Returns: boolean }
-      compute_rank_for_level: { Args: { _level: number }; Returns: string }
       claim_meal_analysis_retries: {
         Args: { _limit?: number }
         Returns: {
@@ -2938,6 +2936,8 @@ export type Database = {
           retry_token: string
         }[]
       }
+      claim_my_profile: { Args: Record<PropertyKey, never>; Returns: boolean }
+      compute_rank_for_level: { Args: { _level: number }; Returns: string }
       create_gym_with_owner: {
         Args: {
           _muscle_groups?: string[]
@@ -3227,6 +3227,8 @@ export type Database = {
         }
         Returns: number
       }
+      note_ops_outage: { Args: { _kind: string }; Returns: string }
+      ops_alert_delivered: { Args: { _kind: string }; Returns: undefined }
       plan_cycle_window:
         | {
             Args: {
@@ -3251,8 +3253,6 @@ export type Database = {
               window_start: string
             }[]
           }
-      note_ops_outage: { Args: { _kind: string }; Returns: string }
-      ops_alert_delivered: { Args: { _kind: string }; Returns: undefined }
       read_email_batch: {
         Args: { batch_size: number; queue_name: string; vt: number }
         Returns: {

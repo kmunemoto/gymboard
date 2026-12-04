@@ -128,7 +128,7 @@ describe("analyze-meal: 写真は行から読み、確かめてから署名す�
     expect(body).toContain("askQuestions: true");
     expect(body).not.toMatch(/imageUrl|quantityNote|description/);
     // 行は buildMealInsert で作る（image_url = 1枚目・image_urls = 全部・description = 文章）
-    expect(app).toMatch(/const row = buildMealInsert\(\{ userId: user\.id, paths: uploaded, description \}\);/);
+    expect(app).toMatch(/const row = buildMealInsert\(\{ userId: user\.id, paths: uploaded, description, mealType \}\);/);
     expect(app).toMatch(/\.insert\(withTenant\(row, tenantId\)\)/);
   });
 });

@@ -19,6 +19,7 @@ import { getCycleWindow as getSharedCycleWindow, resolveCycleMonths, resolveCycl
 import { useTranslation } from "react-i18next";
 import { SAME_DAY_FORFEIT_STATUS, useMyBookings } from "@/hooks/useBookings";
 import { reportPeriodAt, reportPeriodLabel, type ReportPeriodSource } from "@/lib/reportPeriod";
+import { countsTowardMealTotals } from "@/lib/mealAnalysisState";
 import {
   WORKOUT_LOG_ENABLED,
   MEALS_ENABLED,
@@ -206,7 +207,8 @@ const CustomerMonthlyReport = ({ onBack }: Props) => {
     return { date: `${d.getMonth() + 1}/${d.getDate()}`, weight: m.weight, bodyFat: m.body_fat };
   });
 
-  const analyzedMeals = meals.filter(m => m.analyzed);
+  // 分析済みの本物の数字だけ（分析に失敗した食事・古いアプリが書いた仮の数字 500kcal は平均に入れない。2026-12-04）
+  const analyzedMeals = meals.filter((m) => countsTowardMealTotals(m));
   const mealDays = new Set(meals.map(m => formatJST(m.created_at, "yyyy-MM-dd"))).size;
   const avgCalories = analyzedMeals.length > 0 ? Math.round(analyzedMeals.reduce((s, m) => s + (m.calories || 0), 0) / analyzedMeals.length) : null;
   const avgProtein = analyzedMeals.length > 0 ? Math.round(analyzedMeals.reduce((s, m) => s + (m.protein || 0), 0) / analyzedMeals.length * 10) / 10 : null;

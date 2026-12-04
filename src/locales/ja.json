@@ -744,6 +744,12 @@
     "mealPhotoAlt": "食事写真",
     "aiAdvice": "AIアドバイス",
     "aiAnalyzing": "AI分析中...",
+    "analysisFailed": {
+      "title": "分析できませんでした",
+      "description": "AIが一時的に使えませんでした。AIが使えるようになると、自動で分析し直します。今すぐやり直すこともできます。",
+      "retry": "もう一度分析する",
+      "retrying": "分析中..."
+    },
     "today": "今日 ({{label}})",
     "yesterday": "昨日 ({{label}})",
     "dateLabel": "{{m}}月{{d}}日",
@@ -779,7 +785,9 @@
       "datetimeChanged": "日時を変更しました",
       "datetimeChangeFailed": "日時の変更に失敗しました",
       "textAnalyzing": "記録しました。AI分析中...",
-      "analyzeLimit": "今日の分析の上限に達しました。時間をおいてもう一度記録してください"
+      "analyzeLimit": "今日の分析の上限に達しました。時間をおいてもう一度記録してください",
+      "analysisFailed": "AIで分析できませんでした。使えるようになると自動で分析し直します",
+      "retryLimit": "分析の回数の上限に達しました。AIが使えるようになると自動で分析し直します"
     },
     "dummyFeedback": "AI分析に一時的に接続できませんでした。ダミーデータを表示しています。",
     "recordPhoto": "写真で記録",
@@ -1725,6 +1733,8 @@
     "mealPhotoAlt": "食事写真",
     "aiAdvice": "AIアドバイス",
     "aiAnalyzing": "AI分析中...",
+    "mealAnalysisFailed": "分析できませんでした",
+    "mealAnalysisFailedNote": "AIが一時的に使えませんでした。使えるようになると自動で分析し直します。",
     "nutCalories": "カロリー",
     "nutProtein": "タンパク質",
     "nutFat": "脂質",

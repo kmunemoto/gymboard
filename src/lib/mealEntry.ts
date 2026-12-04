@@ -70,18 +70,34 @@ export interface MealInsertRow {
   image_url: string;
   image_urls: string[] | null;
   description: string | null;
+  /**
+   * お客様が選んだ食事の種類（2026-12-04〜）。分析の前・分析に失敗したときも「昼食」などと出し、
+   * サーバーが分析し直すときの手がかりにする（選んでいなければ入れない＝DB の既定の「食事」）
+   */
+  meal_type?: MealTypeOption;
 }
 
+/** お客様が選べる食事の種類か */
+export const isMealTypeOption = (v: unknown): v is MealTypeOption =>
+  typeof v === "string" && (MEAL_TYPE_OPTIONS as readonly string[]).includes(v);
+
 /** 新しい食事の行（写真は1枚目を image_url にも入れる。文章だけなら image_url = ''） */
-export const buildMealInsert = (args: { userId: string; paths: string[]; description: string }): MealInsertRow => {
+export const buildMealInsert = (args: {
+  userId: string;
+  paths: string[];
+  description: string;
+  mealType?: string;
+}): MealInsertRow => {
   const paths = args.paths.slice(0, MAX_MEAL_PHOTOS);
   const text = args.description.trim().slice(0, MAX_MEAL_DESCRIPTION);
-  return {
+  const row: MealInsertRow = {
     user_id: args.userId,
     image_url: paths[0] ?? "",
     image_urls: paths.length > 0 ? paths : null,
     description: text ? text : null,
   };
+  if (isMealTypeOption(args.mealType)) row.meal_type = args.mealType;
+  return row;
 };
 
 /** 選んだ写真を上限までに切る。溢れた枚数も返す（お知らせ用） */

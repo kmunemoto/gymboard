@@ -744,6 +744,12 @@
     "mealPhotoAlt": "Meal photo",
     "aiAdvice": "AI advice",
     "aiAnalyzing": "AI analyzing...",
+    "analysisFailed": {
+      "title": "Couldn't analyze",
+      "description": "AI was temporarily unavailable. We'll analyze it again automatically once AI is available. You can also try again now.",
+      "retry": "Analyze again",
+      "retrying": "Analyzing..."
+    },
     "today": "Today ({{label}})",
     "yesterday": "Yesterday ({{label}})",
     "dateLabel": "{{m}}/{{d}}",
@@ -779,7 +785,9 @@
       "datetimeChanged": "Date & time changed",
       "datetimeChangeFailed": "Failed to change date & time",
       "textAnalyzing": "Saved. AI is analyzing...",
-      "analyzeLimit": "You've reached today's analysis limit. Please try again later"
+      "analyzeLimit": "You've reached today's analysis limit. Please try again later",
+      "analysisFailed": "Couldn't analyze with AI. We'll try again automatically once it's available",
+      "retryLimit": "You've reached the analysis limit. We'll analyze it again automatically once AI is available"
     },
     "dummyFeedback": "Couldn't connect to AI analysis temporarily. Showing sample data.",
     "recordPhoto": "Add photos",
@@ -1725,6 +1733,8 @@
     "mealPhotoAlt": "Meal photo",
     "aiAdvice": "AI advice",
     "aiAnalyzing": "AI analyzing...",
+    "mealAnalysisFailed": "Couldn't analyze",
+    "mealAnalysisFailedNote": "AI was temporarily unavailable. It will be analyzed again automatically once AI is available.",
     "nutCalories": "Calories",
     "nutProtein": "Protein",
     "nutFat": "Fat",

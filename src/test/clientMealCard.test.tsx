@@ -6,6 +6,7 @@
  *   1. 何枚あっても1枚目しか出ない／文章だけの記録が壊れた画像になる
  *   2. 一覧を開くたびに全部の食事の会話を読む（開いたときだけ読む）
  *   3. やりとりで、どちらがお客様でどちらが AI か分からない
+ *   4. 🔴 分析に失敗した食事・古いアプリが書いた仮の数字（500kcal）を、本物の数字として出す（2026-12-04）
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
@@ -89,7 +90,28 @@ describe("🔴 AI とのやりとり（読むだけ）", () => {
   });
 
   it("分析が終わっていない食事には、やりとりの欄を出さない", () => {
-    render(<ClientMealCard meal={{ ...base, analyzed: false }} />);
+    render(<ClientMealCard meal={{ ...base, analyzed: false, created_at: new Date().toISOString() }} />);
+    expect(screen.getByText(i18n.t("clientDetail.aiAnalyzing"))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: i18n.t("clientDetail.mealChatShow") })).toBeNull();
+  });
+});
+
+describe("🔴 分析に失敗した食事（2026-12-04）", () => {
+  it("サーバーが失敗の印を付けた食事は「分析できませんでした」（分析中のぐるぐるにしない）", () => {
+    render(<ClientMealCard meal={{
+      ...base, analyzed: false, calories: null, feedback: null, analysis_failed_at: "2026-12-04T00:00:00Z",
+    }} />);
+    expect(screen.getByTestId("client-meal-analysis-failed")).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("clientDetail.mealAnalysisFailed"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("clientDetail.aiAnalyzing"))).toBeNull();
+  });
+
+  it("古いアプリが書いた仮の数字（500kcal）は数字もアドバイスも出さない", () => {
+    const dummy = "AI分析に一時的に接続できませんでした。ダミーデータを表示しています。";
+    render(<ClientMealCard meal={{ ...base, calories: 500, protein: 20, fat: 15, carbs: 60, fiber: 5, feedback: dummy }} />);
+    expect(screen.getByTestId("client-meal-analysis-failed")).toBeInTheDocument();
+    expect(screen.queryByText("500")).toBeNull();
+    expect(screen.queryByText(dummy)).toBeNull();
+    expect(screen.queryByText(i18n.t("clientDetail.mealChatShow"))).toBeNull();
   });
 });

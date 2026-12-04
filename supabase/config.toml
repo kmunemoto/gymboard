@@ -45,3 +45,8 @@ project_id = "rrbfwitprzuevzytykrq"
   # トリガーから pg_net で JWT なしで叩かれる前提 (notify-new-message と同じ認可)。
   [functions.notify-new-booking]
     verify_jwt = false
+  # 食事の AI の分析。アプリからは本人の JWT（関数内で getUser）、2026-12-04〜 pg_cron の
+  # やり直し（retry-meal-analysis）からは x-cron-secret で、JWT なしで叩かれる前提
+  # (cron がいま予約した失敗の食事だけを分析する。supabase/functions/_shared/mealRetry.ts)。
+  [functions.analyze-meal]
+    verify_jwt = false

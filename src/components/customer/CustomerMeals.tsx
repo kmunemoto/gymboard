@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlus, Utensils, Flame, Beef, Droplets, Wheat, Leaf, Trash2, Pencil, ChevronDown, CalendarDays, Bot, NotebookPen } from "lucide-react";
+import { ImagePlus, Utensils, Flame, Beef, Droplets, Wheat, Leaf, Trash2, Pencil, ChevronDown, CalendarDays, Bot, NotebookPen, AlertCircle, RefreshCw } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
-import { autoMealType, buildMealInsert, capMealPhotos, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
+import { autoMealType, buildMealInsert, capMealPhotos, isMealTypeOption, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
+import { countsTowardMealTotals, mealAnalysisState, type MealAnalysisState } from "@/lib/mealAnalysisState";
 import { prepareMealPhoto } from "@/lib/mealImage";
 import { fetchMyMealChatSummaries, readFunctionErrorCode, summarizeMealChats, type MealChatSummary, type MealChatUpdate } from "@/lib/mealChat";
 import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
@@ -71,6 +72,8 @@ interface Meal {
   analyzed: boolean;
   created_at: string;
   dishes?: DishDetail[] | null;
+  /** サーバーが付ける「分析に失敗した」印（2026-12-04〜。AI が使えるようになると自動で分析し直す） */
+  analysis_failed_at?: string | null;
 }
 
 const PFC_GOALS = { p: 30, f: 20, c: 50 };
@@ -93,6 +96,11 @@ const CustomerMeals = () => {
   const [chatMeal, setChatMeal] = useState<{ id: string; label: string } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatSummaries, setChatSummaries] = useState<Map<string, MealChatSummary>>(new Map());
+
+  // 分析のやり直し（2026-12-04〜）: 押した食事の id・この画面で分析の呼び出しに失敗した食事
+  // （サーバーに届かず失敗の印が付かなかった食事も「分析できませんでした」と出して、やり直せるように）
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [sessionFailedIds, setSessionFailedIds] = useState<Set<string>>(new Set());
 
   // Delete state
   const [deleteTarget, setDeleteTarget] = useState<Meal | null>(null);
@@ -165,7 +173,7 @@ const CustomerMeals = () => {
 
       const { fetchMyTenantId, withTenant } = await import("@/lib/tenantHelper");
       const tenantId = await fetchMyTenantId();
-      const row = buildMealInsert({ userId: user.id, paths: uploaded, description });
+      const row = buildMealInsert({ userId: user.id, paths: uploaded, description, mealType });
       const { data: mealData, error: insertError } = await supabase
         .from("meals")
         .insert(withTenant(row, tenantId))
@@ -200,24 +208,15 @@ const CustomerMeals = () => {
       const isFallback = fnError || fnData?.fallback || fnData?.error;
 
       if (isFallback) {
-        console.warn("AI analysis failed, using dummy data:", fnError || fnData?.error);
-        const dummyAnalysis = {
-          meal_type: mealType || "食事",
-          calories: 500,
-          protein: 20.0,
-          fat: 15.0,
-          carbs: 60.0,
-          fiber: 5.0,
-          feedback: t("meals.dummyFeedback"),
-          analyzed: true,
-        };
-        await supabase.from("meals").update(dummyAnalysis).eq("id", newMeal.id);
-        toast.info(t("meals.toast.dummyResult"));
-        fetchMeals();
+        // 🔴 仮の数字（500kcal）は書かない（2026-12-04。AI が止まっていた間、お客様の食事と1日の合計が全部 500kcal になった）。
+        //    サーバーが失敗の印を付け、AI が使えるようになったら自動で分析し直す。画面は「分析できませんでした」＋もう一度分析
+        console.warn("AI analysis failed:", fnError || fnData?.error);
+        setSessionFailedIds((prev) => new Set(prev).add(newMeal.id));
+        toast.error(t("meals.toast.analysisFailed"));
       } else {
         toast.success(t("meals.toast.analysisComplete"));
-        fetchMeals();
       }
+      fetchMeals();
     } catch (err) {
       console.error(err);
       // 記録の行ができなかったときは、送った写真を片付ける（行が無い写真は誰にも見えない）
@@ -226,6 +225,49 @@ const CustomerMeals = () => {
     } finally {
       setUploading(false);
     }
+  };
+
+  /**
+   * 分析に失敗した食事を、もう一度分析する（2026-12-04）。
+   * 放っておいても、AI が使えるようになればサーバーが10分ごとに分析し直す。これは「今すぐ」用
+   */
+  const retryAnalysis = async (meal: Meal) => {
+    if (retryingId) return;
+    setRetryingId(meal.id);
+    try {
+      // 🔴 写真・文章は analyze-meal が食事の行から読む（ここでも送らない）
+      const { data: fnData, error: fnError } = await supabase.functions.invoke("analyze-meal", {
+        body: {
+          mealId: meal.id,
+          mealTypeHint: isMealTypeOption(meal.meal_type) ? meal.meal_type : undefined,
+          askQuestions: true,
+        },
+      });
+      if (fnError && (await readFunctionErrorCode(fnError)) === "analyze_limit") {
+        toast.error(t("meals.toast.retryLimit"));
+      } else if (fnError || fnData?.error) {
+        toast.error(t("meals.toast.analysisFailed"));
+      } else {
+        setSessionFailedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(meal.id);
+          return next;
+        });
+        toast.success(t("meals.toast.analysisComplete"));
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error(t("meals.toast.analysisFailed"));
+    } finally {
+      setRetryingId(null);
+      fetchMeals();
+    }
+  };
+
+  /** 分析の状態（この画面で呼び出しに失敗した食事も「失敗」に数える） */
+  const analysisStateOf = (meal: Meal): MealAnalysisState => {
+    const state = mealAnalysisState(meal);
+    return state === "analyzing" && sessionFailedIds.has(meal.id) ? "failed" : state;
   };
 
   /** AI との会話で記録が直った */
@@ -340,7 +382,8 @@ const CustomerMeals = () => {
       const dayMeals = map.get(dateKey)!;
       const totals = { calories: 0, protein: 0, fat: 0, carbs: 0 };
       for (const m of dayMeals) {
-        if (m.analyzed) {
+        // 分析済みの本物の数字だけ（分析中・分析に失敗した食事・古いアプリが書いた仮の数字は入れない）
+        if (countsTowardMealTotals(m)) {
           totals.calories += m.calories ?? 0;
           totals.protein += m.protein ?? 0;
           totals.fat += m.fat ?? 0;
@@ -507,7 +550,7 @@ const CustomerMeals = () => {
                       </p>
                     )}
 
-                    {meal.analyzed ? (
+                    {analysisStateOf(meal) === "ok" ? (
                       <div className="p-4 space-y-3">
                         <div className="grid grid-cols-5 gap-2">
                           <NutrientBadge icon={Flame} label={t("meals.nutrient.calories")} value={`${meal.calories ?? 0}`} unit="kcal" color="text-destructive" />
@@ -536,6 +579,24 @@ const CustomerMeals = () => {
                             setChatOpen(true);
                           }}
                         />
+                      </div>
+                    ) : analysisStateOf(meal) === "failed" ? (
+                      <div className="p-4 space-y-2" data-testid="meal-analysis-failed">
+                        <p className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                          <AlertCircle className="w-4 h-4 text-warning shrink-0" />
+                          {t("meals.analysisFailed.title")}
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">{t("meals.analysisFailed.description")}</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5"
+                          disabled={retryingId !== null}
+                          onClick={() => retryAnalysis(meal)}
+                        >
+                          {retryingId === meal.id ? <DumbbellLoader className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
+                          {retryingId === meal.id ? t("meals.analysisFailed.retrying") : t("meals.analysisFailed.retry")}
+                        </Button>
                       </div>
                     ) : (
                       <div className="p-4 flex items-center gap-2 text-muted-foreground">

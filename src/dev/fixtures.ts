@@ -243,6 +243,7 @@ export function buildDevFixtures(): Record<string, Record<string, unknown>[]> {
         plan: null,
         cycle_start_date: null,
         training_goal: null,
+        training_goal_images: [],
         grace_enabled: true,
         show_usage_period: true,
         paid_this_month: true,
@@ -267,6 +268,8 @@ export function buildDevFixtures(): Record<string, Record<string, unknown>[]> {
         plan: PLAN_NAMES[c.plan],
         cycle_start_date: dateOnly(shift(c.cycleOffset)),
         training_goal: i === 0 ? "3ヶ月で体脂肪率5%減" : null,
+        // カルテの目標の画像（2026-12-04〜）。置き場の署名は fixtureClient が仮の画像を返す
+        training_goal_images: i === 0 ? [`${DEV_TENANT_ID}/${c.id}/00000000-0000-4000-8000-0000000000a1.jpg`] : [],
         grace_enabled: true,
         show_usage_period: true,
         paid_this_month: true,

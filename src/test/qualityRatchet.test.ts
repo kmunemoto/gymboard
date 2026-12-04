@@ -36,7 +36,8 @@ describe("🔴 `as any` を増やさない", () => {
   // 2026-08-26 時点は128。2026-09-05 のゲーム要素撤去で102まで減ったので下げる
   // （ラチェットなので、減ったら上限も一緒に下げる）
   // 2026-12-02 食事の記録の作り直しで CustomerMeals の insert の型の抜け道（any）が消えて101
-  const LIMIT = 101;
+  // 2026-12-04 カルテの目標を ClientGoalSection に切り出し、目標の読み書きの抜け道が2つ消えて99
+  const LIMIT = 99;
 
   it(`src 配下の as any が ${LIMIT} 件を超えていない`, () => {
     const hits = files.flatMap((f) =>

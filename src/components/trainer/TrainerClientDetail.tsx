@@ -67,6 +67,8 @@ import MemberInviteCard from "./clientDetail/MemberInviteCard";
 import MemberTimeline from "./clientDetail/MemberTimeline";
 import MemberPaymentsSection from "./clientDetail/MemberPaymentsSection";
 import MemberAgreementsSection from "./clientDetail/MemberAgreementsSection";
+import ClientGoalSection from "./clientDetail/ClientGoalSection";
+import { cleanClientGoalImagePaths } from "@/lib/clientGoalImages";
 import ForfeitedBookingRow from "./clientDetail/ForfeitedBookingRow";
 import { SAME_DAY_FORFEIT_STATUS } from "@/lib/bookingStatus";
 import type { SetEntry, ExerciseEntry, ExerciseMaster, WorkoutRecord, MealRecord } from "./clientDetail/types";
@@ -124,9 +126,8 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
   const [cycleStartDate, setCycleStartDate] = useState<string>("");
   const [cycleStartPinned, setCycleStartPinned] = useState<boolean>(false);
   const [trainingGoal, setTrainingGoal] = useState<string>("");
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [savingGoal, setSavingGoal] = useState(false);
-  const [goalDraft, setGoalDraft] = useState<string>("");
+  // 目標の画像（2026-12-04〜。profiles.training_goal_images のパス）
+  const [trainingGoalImages, setTrainingGoalImages] = useState<string[]>([]);
   const [milestoneGoal, setMilestoneGoal] = useState<string>("");
   const [milestoneGoalSetAt, setMilestoneGoalSetAt] = useState<string | null>(null);
   const [editingMilestone, setEditingMilestone] = useState(false);
@@ -171,7 +172,8 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
         setClientPlan(linkedName || data.plan || '');
         setCycleStartDate(data.cycle_start_date || "");
         setCycleStartPinned((data as { cycle_start_pinned?: boolean | null }).cycle_start_pinned === true);
-        setTrainingGoal((data as any).training_goal || "");
+        setTrainingGoal(data.training_goal || "");
+        setTrainingGoalImages(cleanClientGoalImagePaths(data.training_goal_images, clientId));
         setMilestoneGoal(data.milestone_goal || "");
         setMilestoneGoalSetAt(data.milestone_goal_set_at ?? null);
         setShowUsagePeriod(data.show_usage_period ?? true);
@@ -546,20 +548,6 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
     toast.success(t("clientDetail.planChangedToast", { name: displayName, plan: planName }));
   };
 
-  const handleSaveGoal = async () => {
-    const trimmed = goalDraft.trim();
-    setSavingGoal(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ training_goal: trimmed || null } as any)
-      .eq("user_id", clientId);
-    setSavingGoal(false);
-    if (error) { toast.error(t("clientDetail.goalSaveFailed")); return; }
-    setTrainingGoal(trimmed);
-    setEditingGoal(false);
-    toast.success(t("clientDetail.goalSavedToast"));
-  };
-
   const handleSaveMilestone = async () => {
     const trimmed = milestoneDraft.trim();
     setSavingMilestone(true);
@@ -749,67 +737,17 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
         );
       })()}
 
-      {/* Training Goal */}
-      <section className="mb-4 sm:mb-6">
-        <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-          <Target className="w-3.5 h-3.5" />
-          {t("clientDetail.sectionGoal")}
-        </h2>
-        {editingGoal ? (
-          <Card>
-            <CardContent className="p-3 sm:p-4 space-y-2">
-              <Textarea
-                value={goalDraft}
-                onChange={(e) => setGoalDraft(e.target.value)}
-                placeholder={t("clientDetail.goalPlaceholder")}
-                rows={4}
-                className="text-sm resize-none break-all"
-                autoFocus
-              />
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => { setEditingGoal(false); setGoalDraft(trainingGoal); }} disabled={savingGoal} className="h-8 text-xs">
-                  {t("common.cancelShort")}
-                </Button>
-                <Button size="sm" onClick={handleSaveGoal} disabled={savingGoal} className="h-8 text-xs gap-1">
-                  <Save className="w-3 h-3" />
-                  {savingGoal ? t("common.saving") : t("common.save")}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ) : trainingGoal ? (
-          <button
-            type="button"
-            onClick={() => { setGoalDraft(trainingGoal); setEditingGoal(true); }}
-            className="w-full text-left"
-          >
-            <Card className="bg-primary/5 border-primary/30 hover:bg-primary/10 transition-colors">
-              <CardContent className="p-3 sm:p-4 flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center shrink-0">
-                  <Target className="w-4 h-4 text-primary" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium whitespace-pre-wrap break-all leading-relaxed">{trainingGoal}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1.5 flex items-center gap-1">
-                    <Pencil className="w-3 h-3" />
-                    {t("clientDetail.goalTapEdit")}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </button>
-        ) : (
-          <Card className="border-dashed">
-            <CardContent className="p-3 sm:p-4 flex items-center justify-between gap-3">
-              <span className="text-sm text-muted-foreground">{t("clientDetail.goalEmpty")}</span>
-              <Button size="sm" variant="outline" onClick={() => { setGoalDraft(""); setEditingGoal(true); }} className="h-8 text-xs gap-1 shrink-0">
-                <Plus className="w-3 h-3" />
-                {t("clientDetail.goalSetBtn")}
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-      </section>
+      {/* Training Goal（文章＋画像。2026-12-04〜 画像を付けられる） */}
+      <ClientGoalSection
+        clientId={clientId}
+        tenantId={tenant?.id ?? null}
+        goal={trainingGoal}
+        imagePaths={trainingGoalImages}
+        onSaved={(goal, paths) => {
+          setTrainingGoal(goal);
+          setTrainingGoalImages(paths);
+        }}
+      />
 
       {/* Milestone Goal (3ヶ月目標) */}
       <section className="mb-4 sm:mb-6">

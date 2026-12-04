@@ -1845,6 +1845,7 @@ export type Database = {
           show_usage_period: boolean
           tenant_id: string | null
           training_goal: string | null
+          training_goal_images: string[]
           trial_completed: boolean
           updated_at: string
           user_id: string
@@ -1876,6 +1877,7 @@ export type Database = {
           show_usage_period?: boolean
           tenant_id?: string | null
           training_goal?: string | null
+          training_goal_images?: string[]
           trial_completed?: boolean
           updated_at?: string
           user_id: string
@@ -1906,6 +1908,7 @@ export type Database = {
           show_usage_period?: boolean
           tenant_id?: string | null
           training_goal?: string | null
+          training_goal_images?: string[]
           trial_completed?: boolean
           updated_at?: string
           user_id?: string

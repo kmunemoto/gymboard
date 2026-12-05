@@ -93,7 +93,7 @@
 2. Edge Function: Lovable に頼んでデプロイ。`analyze-meal` は 401・`x-gymboard-build: 2026-12-02-meal-photos-text`、
    `meal-chat` は 401・`2026-12-02-meal-chat`（対照の `send-push-notification` 401・無い関数 404）
 3. Web: Publish（`9d78a46`）
-4. ネイティブ: **iOS は 2.0.2 から**（2.0.1 は審査済み）。Android は次の手元のビルドから
+4. ネイティブ: **iOS は 2.0.2 から**（#195・12/02 アップロード。12/05 の合図でリリース済みとして記録）。Android は 12/02 の手元のビルドから
 
 ## 見張り
 
@@ -107,7 +107,7 @@
 
 - 🔴 **出す順番**: DB → Edge Function（Lovable に頼む・`mem/ops/edge-function-deploy.md`）→ Web の Publish。
   関数より先に画面を出すと、文章だけの記録を古い analyze-meal が「Invalid image path」で断り、ダミーの数字（500kcal）が入る
-- ネイティブ（iOS・Android）は**次のビルドから**。それまでアプリのお客様は今まで通り（1枚ずつ）
+- ネイティブは **iOS 2.0.2・Android 12/02 のビルドから**。それより古いアプリのお客様は今まで通り（1枚ずつ）
 - 古いアプリで何枚かの食事を消すと、2枚目以降の写真が Storage に残る（行は消える。見えないだけ。
   見られるのは今まで通り本人とそのジムのスタッフだけ）
 - 会話の AI の発言は、お客様が書いた内容をもとに作られる（お客様が誘導した文が「AI」としてトレーナーに見えることはありうる。

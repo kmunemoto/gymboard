@@ -30,6 +30,7 @@
  * 押した先の枠一覧が食い違う。
  */
 import { isFootprintBlocked, type FootprintBlockedInput } from "@/lib/bookingOptionFit";
+import { sessionFootprintMinutes } from "@/lib/bookingOptions";
 import { minutesToTime } from "@/lib/businessHours";
 import type { BookedSlot } from "@/lib/bookedSlots";
 import type { DayUnselectableReason } from "@/lib/bookingCalendarDay";
@@ -77,6 +78,39 @@ export const countRemainingSlots = (input: RemainingSlotsInput): number => {
     });
   }
   return placed.length;
+};
+
+/** ジムの1枠の長さが無いときの値（`CustomerBooking` の `tenant?.slot_duration_minutes ?? 60` と同じ）。 */
+const FALLBACK_SLOT_MINUTES = 60;
+
+/**
+ * 「残N」を数える1回ぶんの長さ（2026-12-07）。
+ *
+ * 宗本さん（12/25（金）に「残6」と出ているスクリーンショット）:
+ *
+ * > 私のジムの12/25のトレーニング、残り6枠って違くない？
+ * > 予約と予約の間に15分空くの分かってる？
+ *
+ * 以前は**見ているお客様のプランの長さ**で数えていた。御所南の金曜（18:00〜23:00・間15分）は、
+ * 60分なら 18:00・19:15・20:30・21:45 の4回。ところが30分のプラン（「月4回(30分)」）の
+ * お客様には 30分＋間15分が7回入るので、1日の上限（6）で止まって「残6」と出ていた。
+ * 同じ日でも見る人で数字が変わり、30分のお客様には実際（ほとんどが60分の予約）より空いて見える。
+ *
+ * そこで数えるのは**ジムの基本の長さ（`tenants.slot_duration_minutes`）＋間**にする。
+ * 「その日にあと何回入るか」は日の性質なので、見る人のプランやオプション（予約変更中に
+ * 引き継ぐ分）では変えない（宗本さん「はい」＝全員に「残4」）。
+ *
+ * - 「満」（押せない日）は今まで通り**その人の長さ**で決める（`isDayFull`）。取れるかどうかはその人の話
+ * - そのため基本より短いプランのお客様には、「基本の長さは入らないが自分の長さなら入る」日がある。
+ *   そこでは 0 になり数字は出ない（押せる。枠一覧にはその人の長さの枠が出る）
+ * - 基本より長いプランのお客様は、自分の長さが入らない日は今まで通り「満」
+ */
+export const remainingCountLength = (
+  tenantSlotMinutes: number | null | undefined,
+  bufferMinutes: number,
+): { slotMinutes: number; footprintMinutes: number } => {
+  const slotMinutes = tenantSlotMinutes ?? FALLBACK_SLOT_MINUTES;
+  return { slotMinutes, footprintMinutes: sessionFootprintMinutes(slotMinutes, 0, bufferMinutes) };
 };
 
 export type DayRemainingBadge =

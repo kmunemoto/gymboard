@@ -18,7 +18,8 @@ import { isFootprintBlocked } from "@/lib/bookingOptionFit";
 import { isDayFullyBooked } from "@/lib/bookingDayFull";
 import { dayUnselectableReason, isDayUnselectable, type CalendarDayRules } from "@/lib/bookingCalendarDay";
 import {
-  countRemainingSlots, dayRemainingBadge, FEW_REMAINING_SLOTS, LAST_REMAINING_SLOT, type RemainingSlotsInput,
+  countRemainingSlots, dayRemainingBadge, FEW_REMAINING_SLOTS, LAST_REMAINING_SLOT, remainingCountLength,
+  type RemainingSlotsInput,
 } from "@/lib/dayRemainingSlots";
 import type { BookedSlot } from "@/lib/bookedSlots";
 import BookingCalendarDay from "@/components/booking/BookingCalendarDay";
@@ -89,6 +90,32 @@ describe("その日、あと何回入れられるか", () => {
       );
       expect(count === 0, `seed ${seed}`).toBe(full);
     }
+  });
+});
+
+describe("🔴 1回の長さはジムの基本（2026-12-07 宗本さん「12/25のトレーニング、残り6枠って違くない？」）", () => {
+  // 御所南の金曜: 18:00〜23:00・1枠60分・間15分・予約なし・1日の上限6
+  const FRIDAY = { start: "18:00", end: "23:00" };
+  const friday = (slotMinutes: number, footprintMinutes: number) =>
+    countRemainingSlots(input({ starts: bookingSlotMinutes(FRIDAY, slotMinutes, null), footprintMinutes }));
+
+  it("60分＋間15分なら 18:00・19:15・20:30・21:45 の4回（5回目は 23:00 開始で閉店を過ぎる）", () => {
+    const unit = remainingCountLength(60, 15);
+    expect(unit).toEqual({ slotMinutes: 60, footprintMinutes: 75 });
+    expect(friday(unit.slotMinutes, unit.footprintMinutes)).toBe(4);
+    expect(Math.min(6, friday(unit.slotMinutes, unit.footprintMinutes))).toBe(4); // 上限6より先に時間で止まる
+  });
+
+  it("以前の数え方（30分のプランの長さ）だと7回入り、上限の6で止まって「残6」になっていた", () => {
+    expect(friday(30, 45)).toBe(7);
+    expect(Math.min(6, friday(30, 45))).toBe(6);
+  });
+
+  it("長さはジムの既定だけで決まる（プランもオプションも受け取らない）。既定が無ければ60分", () => {
+    expect(remainingCountLength.length).toBe(2);
+    expect(remainingCountLength(null, 15)).toEqual({ slotMinutes: 60, footprintMinutes: 75 });
+    expect(remainingCountLength(undefined, 0)).toEqual({ slotMinutes: 60, footprintMinutes: 60 });
+    expect(remainingCountLength(50, 10)).toEqual({ slotMinutes: 50, footprintMinutes: 60 });
   });
 });
 
@@ -254,13 +281,29 @@ describe("配線", () => {
     expect(BOOKING).toContain("{showRemaining && <RemainingSlotsLegend />}");
   });
 
-  it("🔴 数える材料は枠一覧と同じ（開始時刻・占有・受付しない帯・締切）", () => {
+  it("🔴 数える材料は枠一覧と同じ（営業時間・担当のシフト・占有・受付しない帯・締切）", () => {
     expect(BOOKING).toContain("dayUnselectableReason(key, calendarDayRules)");
-    expect(BOOKING).toContain("starts: staffBookingSlotMinutes(businessHours, totalMinutes, weekdayOfDateKey(key), staffSchedules, selectedStaffId)");
-    expect(BOOKING).toContain("footprintMinutes: sessionFootprintMinutes(slotMinutes, gridOptionMinutes, bookingBufferMinutes)");
+    expect(BOOKING).toContain("bookedSlots: bookedSlotsOnDate(bookedSlotsByDate, key), date: key, weekday: weekdayOfDateKey(key),");
+    expect(BOOKING).toContain("capacityWindows, defaultCapacity: bookingCapacity, staffUserId: selectedStaffId, exclude: excludeSlot,");
     expect(BOOKING).toContain("isClosedAt: (m) => isSlotNotAccepting(key, minutesToTime(m)) || isSlotPastCutoff(key, minutesToTime(m), cutoff)");
-    // 枠一覧（generateSlots）も同じ開始時刻の並びを使っている
+    // 枠一覧（generateSlots）は今まで通り、その人の長さ（totalMinutes）で並べる
     expect(BOOKING).toContain("for (const totalMin of staffBookingSlotMinutes(\n      businessHours, totalMinutes, weekday, staffSchedules, selectedStaffId,");
+  });
+
+  it("🔴 1回の長さだけはジムの基本で数える（プランの長さ・オプションを使わない。2026-12-07）", () => {
+    expect(BOOKING).toContain("const remainingUnit = remainingCountLength(tenant?.slot_duration_minutes, bookingBufferMinutes);");
+    expect(BOOKING).toContain("starts: staffBookingSlotMinutes(businessHours, remainingUnit.slotMinutes, weekdayOfDateKey(key), staffSchedules, selectedStaffId)");
+    expect(BOOKING).toContain("footprintMinutes: remainingUnit.footprintMinutes,");
+    // 数える部分に、その人の長さ（プランの長さ・予約変更で引き継ぐオプション）が入り込んでいない
+    const start = BOOKING.indexOf("const remainingBadgeFor = ");
+    const block = BOOKING.slice(start, BOOKING.indexOf("const isReservedForMenu", start));
+    expect(start).toBeGreaterThan(0);
+    expect(block).toContain("countRemainingSlots({");
+    for (const personal of ["totalMinutes", "gridOptionMinutes", "sessionFootprintMinutes(", "(slotMinutes"]) {
+      expect(block, personal).not.toContain(personal);
+    }
+    // 「満」（押せない日）は今まで通りその人の長さで決める
+    expect(BOOKING).toContain("staffBookingSlotMinutes(businessHours, totalMinutes, weekdayOfDateKey(d), staffSchedules, selectedStaffId),");
   });
 
   it("設定画面にスイッチがある", () => {

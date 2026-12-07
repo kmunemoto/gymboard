@@ -49,7 +49,7 @@ import { isBlockedStart, isBlockedWindowError } from "@/lib/bookingBlockedWindow
 import { useBookingClosedDays } from "@/hooks/useBookingClosedDays";
 import { closedDayReason, isDayHardClosed, isDayViewOnly, isDayClosedError } from "@/lib/bookingClosedDays";
 import { dayUnselectableReason, isDayUnselectable } from "@/lib/bookingCalendarDay";
-import { countRemainingSlots, dayRemainingBadge } from "@/lib/dayRemainingSlots";
+import { countRemainingSlots, dayRemainingBadge, remainingCountLength } from "@/lib/dayRemainingSlots";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useDailyLimitLeft } from "@/hooks/useDailyLimitLeft";
 import { bookingDayContent, RemainingSlotsLegend, TALL_CALENDAR_CLASS } from "@/components/booking/BookingCalendarDay";
@@ -396,12 +396,14 @@ const CustomerBooking = ({ onOpenChat }: { onOpenChat?: () => void }) => {
   };
 
   // 日付の下の「残N」「満」（店が ON のときだけ）。数え方と、枠一覧と食い違わない理由は src/lib/dayRemainingSlots.ts
+  // 🔴 1回の長さはジムの基本（プランの長さで数えない。30分のプランでも60分＋間で数える。remainingCountLength）
+  const remainingUnit = remainingCountLength(tenant?.slot_duration_minutes, bookingBufferMinutes);
   const remainingBadgeFor = (key: string) => !showRemaining ? null : dayRemainingBadge(
     dayUnselectableReason(key, calendarDayRules),
     () => Math.min(limitLeftOn(key), countRemainingSlots({
-      starts: staffBookingSlotMinutes(businessHours, totalMinutes, weekdayOfDateKey(key), staffSchedules, selectedStaffId),
+      starts: staffBookingSlotMinutes(businessHours, remainingUnit.slotMinutes, weekdayOfDateKey(key), staffSchedules, selectedStaffId),
       bookedSlots: bookedSlotsOnDate(bookedSlotsByDate, key), date: key, weekday: weekdayOfDateKey(key),
-      footprintMinutes: sessionFootprintMinutes(slotMinutes, gridOptionMinutes, bookingBufferMinutes),
+      footprintMinutes: remainingUnit.footprintMinutes,
       capacityWindows, defaultCapacity: bookingCapacity, staffUserId: selectedStaffId, exclude: excludeSlot,
       isClosedAt: (m) => isSlotNotAccepting(key, minutesToTime(m)) || isSlotPastCutoff(key, minutesToTime(m), cutoff),
     })),

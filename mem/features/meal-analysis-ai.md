@@ -144,3 +144,27 @@ hydrogen はこの試しに入れていない（決まる前の試し）。hydro
 `5a850e8 Work in progress`（`.env`・`previewAuthStorage.ts`・`types.ts`）と `84b6de1 Changes`（`.lovable/mcp/manifest.json`）。
 `.env` の接続先が `*.lovable.cloud` に変わったが、同じバックエンドで Google の戻り先も変わらないことを確かめた
 （`mem/auth/social-login.md`）。main の CI は緑。戻していない。
+
+### gemini-4-hydrogen の試し（2026-12-08・デプロイの前に同じ写真で）
+
+| | gemini-4-hydrogen（**主**・2回ずつ） | gemini-3.1-flash-lite（2回ずつ） | gemini-4-argon（1回ずつ） |
+|---|---|---|---|
+| 成功 | 10/10 | 10/10 | 5/5 |
+| 平均秒数（1段目＋2段目） | 18.2（最長 1段目 11.1・2段目 17.2） | 4.2 | 19.3 |
+| B 牛丼（目安 633kcal） | 700・713 | 715・765 | 681 |
+| C ビッグマック（目安 525kcal） | 548・564 | 588・615 | 530 |
+| 料理の見分け | 和朝食 9〜10品・ラーメンのチャーシューも拾う | 粗め（海苔・チャーシュー・水菜を落とす） | 細かい |
+
+- 答えたモデルは20回とも `google/gemini-4-hydrogen`（別のモデルへの読み替えは無い）
+- 20回中16回が ```json の囲みつき。今の読み取り方（`{…}` を取り出す）で全部読めた
+- 試しは Gateway を直接呼んでいる（アプリの時間切れ・予備への聞き直しは通していない）
+
+### 本番に出した記録（2026-12-08）
+
+1. PR #542 をマージ（`5055cc8`）。Lovable の同期が `5055cc8` に追いついてから依頼した
+2. Lovable のエージェントに「hydrogen の試し → 10回中9回以上成功・1段目 45秒以内・2段目 35秒以内ならデプロイ」を1回で頼んだ
+   → 基準を満たし、`analyze-meal` と `meal-chat` をデプロイ（このときは main にコミットを push していない）
+3. DB から叩いて確かめた: analyze-meal 401・`2026-12-08-meal-hydrogen`／meal-chat 401・`2026-12-08-meal-chat-hydrogen`／
+   対照の send-push-notification 401・`2026-11-11-push-quiet`／無い関数 404
+4. 画面の変更は無いので、Publish・アプリのビルドは不要（サーバー側なので、どの版のアプリにもすぐ効く）
+5. Lovable のクレジット: 一番小さいモデルの試し 4.2 ＋ hydrogen の試しとデプロイ 2.4 ＝ 6.6

@@ -1,16 +1,20 @@
 // 食事の写真の分析（analyze-meal）に使う AI のモデルと、失敗したときの聞き直し（2026-11-09）。
 // 2026-12-02 から、食事ごとの AI との会話（meal-chat）も同じモデル・同じ聞き直しを使う。
 //
-// 宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」。
+// 宗本さん 2026-11-09「アプリの食事管理の AI の精度、一番賢いまで上げて」→ 主 google/gemini-4-argon
+//          2026-12-08「アプリの食事の AI をジェミニの一番下のモデルに変更して」→ 一番小さい google/gemini-3.1-flash-lite を
+//                     試したうえで、同じ日に「Gemini 4 Hydrogenにして」→ 主 google/gemini-4-hydrogen
 //
-// ■ どのモデルか
-// - 主: google/gemini-4-argon
-//   Lovable AI Gateway で使えるモデルの一覧（2026-11-09 に Lovable のエージェントが listModels で取得）で
-//   Google の最上位（"Frontier Gemini model"・正式版・廃止予定なし）。今の呼び方（/v1/chat/completions・画像つき）のまま使える。
-//   OpenAI の最上位（openai/gpt-6-astra）や Claude の最上位（anthropic/claude-fable-5-1。messages 専用で呼び方が違う）も
-//   同じクラスだが、食事の写真でどれが一番かを比べた公表データは無い。比べるなら実際の写真で比べること。
+// ■ どのモデルか（2026-12-08〜）
+// - 主: google/gemini-4-hydrogen
+//   Lovable AI Gateway の一覧（2026-12-08 に Lovable のエージェントが listModels で確認）で
+//   "Fast, efficient Gemini model for everyday coding and agentic workflows"・正式版・廃止予定なし。
+//   価格は gemini-4-argon の約 3/8（入力・出力とも）。今の呼び方（/v1/chat/completions・画像つき）のまま使える。
+//   一番小さい gemini-3.1-flash-lite（試しで10回とも成功・平均4.2秒・料理の拾い方は粗め）との比べは mem/features/meal-analysis-ai.md
+// - google/gemini-2.5-flash-lite は廃止済み（呼ぶと Gateway が黙って 3.1-flash-lite で答える）。2.5 系は使わない。
 // - 予備: google/gemini-3.8-flash（速い正式版）
 //   主が失敗した・時間切れ・答えが JSON として読めない、ときだけ使う（分析そのものが止まらないように）。
+// - 一番賢いモデルに戻すときは、MEAL_PRIMARY_MODEL を google/gemini-4-argon にして analyze-meal と meal-chat を出し直す。
 // - 以前の google/gemini-2.5-flash は**廃止予定で、廃止日（2026-10-20）を過ぎている**ので、もう使わない。
 //
 // ■ やり直さないもの
@@ -23,7 +27,7 @@
 //
 // import なし（src/test/mealAiModel.test.ts がそのまま読み込んで試す）。
 
-export const MEAL_PRIMARY_MODEL = "google/gemini-4-argon";
+export const MEAL_PRIMARY_MODEL = "google/gemini-4-hydrogen";
 export const MEAL_FALLBACK_MODEL = "google/gemini-3.8-flash";
 
 export const MEAL_STAGE_TIMEOUTS = {

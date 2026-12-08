@@ -5,6 +5,21 @@ import {
   type AiCaller,
 } from "../../supabase/functions/_shared/mealAiModel";
 
+// 食事の AI（analyze-meal・meal-chat）のモデル。
+//
+// ── 2026-12-08: 主を gemini-4-hydrogen にした ──────────────────────────────
+// 宗本さん「アプリの食事の AI をジェミニの一番下のモデルに変更して」→ 一番小さい google/gemini-3.1-flash-lite を
+// Lovable のサンドボックスで試した（11/12 と同じ公開写真5枚×2回: 10/10 成功・平均4.2秒・料理の拾い方は粗め）うえで、
+// 同じ日に宗本さん「Gemini 4 Hydrogenにして」。
+// 主は google/gemini-4-hydrogen（Gateway の一覧で "Fast, efficient Gemini model"・正式版・廃止予定なし）。
+// 失敗・時間切れ・読めない答えのときだけ google/gemini-3.8-flash で1回聞き直す（ここは今まで通り）。
+// google/gemini-2.5-flash-lite は廃止済み（呼ぶと Gateway が黙って 3.1-flash-lite で答える）。結果の表は mem/features/meal-analysis-ai.md。
+//
+// 変異テスト（2026-12-08 実施・どれも赤を確認）:
+//   a. 主を gemini-4-argon に戻す → 赤 ／ b. 予備を主と同じにする → 赤 ／ c. 予備を lite にする → 赤
+//   d. 主を廃止済みの gemini-2.5-flash-lite にする → 赤 ／ e. デプロイの印を変えない → 赤
+//
+// ── ここから下は 2026-11-09 の記録（そのときの主は gemini-4-argon）──────────────
 // 食事の写真の分析（analyze-meal）を、使える中で一番賢いモデルにする（2026-11-09）。
 //
 // 宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」。
@@ -34,12 +49,17 @@ const json = (text: string): { dishes: unknown[] } | null => {
 const OK = JSON.stringify({ dishes: [{ name: "鯖の塩焼き", weight_g: 70, ingredients: ["鯖"] }] });
 
 describe("モデルの選び方", () => {
-  it("主は Google の最上位（gemini-4-argon）、予備は速い正式版（gemini-3.8-flash）", () => {
-    expect(MEAL_PRIMARY_MODEL).toBe("google/gemini-4-argon");
+  it("主は gemini-4-hydrogen（宗本さんの指定）、予備は速い正式版（gemini-3.8-flash）", () => {
+    expect(MEAL_PRIMARY_MODEL).toBe("google/gemini-4-hydrogen");
     expect(MEAL_FALLBACK_MODEL).toBe("google/gemini-3.8-flash");
   });
 
-  it("🔴 廃止予定（廃止日を過ぎた）google/gemini-2.5-flash をどこでも使っていない", () => {
+  it("予備は主と別の、lite ではないモデル（主が答えられないときの受け皿）", () => {
+    expect(MEAL_FALLBACK_MODEL).not.toBe(MEAL_PRIMARY_MODEL);
+    expect(MEAL_FALLBACK_MODEL).not.toMatch(/lite/);
+  });
+
+  it("🔴 廃止された 2.5 系（gemini-2.5-flash・gemini-2.5-flash-lite）をどこでも使っていない", () => {
     for (const f of [
       "supabase/functions/_shared/mealAiModel.ts",
       "supabase/functions/_shared/aiGateway.ts",
@@ -148,7 +168,7 @@ describe("analyze-meal のつなぎ方", () => {
   });
 
   it("デプロイの確認用の印（x-gymboard-build）を新しくしている", () => {
-    expect(src).toContain('const BUILD = "2026-12-04-meal-retry";');
+    expect(src).toContain('const BUILD = "2026-12-08-meal-hydrogen";');
   });
 
   it("429・402 の案内（今まで通り）は残っている", () => {

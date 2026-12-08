@@ -3,8 +3,11 @@
 > 2026-12-02 から、写真を何枚かまとめて・文章だけでも分析し、食事ごとに AI と会話できる（meal-chat）。
 > 同じモデル・同じ聞き直しを使う。詳細は `mem/features/meal-photos-text-chat.md`。
 > AI の呼び出しは `_shared/aiGateway.ts` に移した。デプロイの印は `2026-12-02-meal-photos-text`。
+>
+> 🔴 **2026-12-08 から主は `google/gemini-4-hydrogen`**。宗本さん「アプリの食事の AI をジェミニの一番下のモデルに変更して」→
+> 一番小さい `gemini-3.1-flash-lite` を試したうえで「Gemini 4 Hydrogenにして」。下の「2026-12-08」の節。
 
-宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」。
+宗本さん「アプリの食事管理の AI の精度、一番賢いまで上げて」（2026-11-09）。
 
 ## いまの形
 
@@ -12,7 +15,8 @@
   1. 写真 → 料理の特定（料理名・グラム・食材の JSON）
   2. 料理の一覧 → 栄養の計算とアドバイス（JSON）
 - モデルは `supabase/functions/_shared/mealAiModel.ts`
-  - 主: **`google/gemini-4-argon`**（Gateway の一覧で Google の最上位 "Frontier Gemini model"・正式版・廃止予定なし）
+  - 主: **`google/gemini-4-hydrogen`**（2026-12-08〜。Gateway の一覧で "Fast, efficient Gemini model"・正式版・廃止予定なし）。
+    2026-11-09〜12-07 は `google/gemini-4-argon`（Google の最上位 "Frontier Gemini model"）
   - 予備: `google/gemini-3.8-flash`（主が失敗・時間切れ・読めない答えのときだけ1回聞き直す）
   - 429（混雑）・402（クレジット不足）は予備でも同じなので聞き直さない（画面は今まで通りの案内）
   - 時間切れ: 1段目 主50秒＋予備25秒、2段目 主40秒＋予備25秒（Edge Function の約150秒に収まる。最悪140秒）
@@ -77,8 +81,66 @@ C ビッグマック（Big Mac hamburger）／D 醤油ラーメン（Shoyu Ramen
 
 ## 確かめ方
 
-- デプロイ: 応答の `x-gymboard-build` が `2026-12-02-meal-photos-text` か（2026-11-09〜12-01 は `2026-11-09-gemini-4-argon`）（Edge Function は push でも Publish でも出ない。
+- デプロイ: 応答の `x-gymboard-build` が analyze-meal `2026-12-08-meal-hydrogen`・meal-chat `2026-12-08-meal-chat-hydrogen` か
+  （12/04〜 は `2026-12-04-meal-retry`・`2026-12-04-meal-chat`、12/02〜 は `2026-12-02-meal-photos-text`、
+  11/09〜12/01 は `2026-11-09-gemini-4-argon`）（Edge Function は push でも Publish でも出ない。
   `mem/ops/edge-function-deploy.md`）
 - どちらのモデルが答えたか: 成功時の応答に `models: { dishes, nutrition }`、Edge Function のログに
   `[analyze-meal] models stage1=… stage2=…`。予備に落ちたときは `[analyze-meal] stageN: …で聞き直します`
 - 見張り: `src/test/mealAiModel.test.ts`
+
+## 2026-12-08: 主を gemini-4-hydrogen にした（一番小さいモデルを試したうえで）
+
+宗本さん「アプリの食事の AI をジェミニの一番下のモデルに変更して」→ 一番小さいモデルを調べて試した（下）→
+同じ日に宗本さん「Gemini 4 Hydrogenにして」。**主は `google/gemini-4-hydrogen`**（価格は gemini-4-argon の約 3/8）。
+
+### どれが「一番下」か（2026-12-08 に Lovable のエージェントが `listModels()` で確認）
+
+Gateway で chat/completions に画像つきで使える Google のモデルは10個。一番小さいのは **`google/gemini-3.1-flash-lite`**
+（lite が付くのはこれだけ・説明文 "Cost-efficient Gemini 3.1 model for high-volume chat and extraction tasks."・価格が最安・
+正式版・廃止予定なし）。
+
+| ID | 廃止予定 | 価格（入力／出力・1トークンあたりのクレジット） |
+|---|---|---|
+| gemini-3.1-flash-lite（一番小さい） | なし | 0.000001／0.000006 |
+| gemini-3-flash-preview（プレビュー） | なし | 0.000002／0.000012 |
+| gemini-3.8-flash（**予備**） | なし | 0.000003／0.000015 |
+| gemini-3.7-flash | 2027-01-28 | 0.000003／0.000015 |
+| gemini-3.5-flash | あり（日付なし） | 0.000006／0.000036 |
+| gemini-4-hydrogen（**主**・"Fast, efficient Gemini model"） | なし | 0.000006／0.00003 |
+| gemini-3.1-pro-preview（プレビュー） | なし | 0.000008／0.000048 |
+| gemini-4-neon | なし | 0.000012／0.00006 |
+| gemini-4-argon（12/07 までの主） | なし | 0.000016／0.00008 |
+| gemini-4-carbon | なし | 0.000016／0.00008 |
+
+- `gemini-2.5-flash-lite` は**廃止済み**（後継 3.1-flash-lite）。呼んでもエラーにならず、Gateway が黙って 3.1-flash-lite で答える
+- 11/9 より後に増えたのは gemini-4-carbon（11/10）・gemini-4-hydrogen（11/12）・gemini-4-neon（11/18）
+
+### 一番小さいモデルの試し（Lovable のエージェントのサンドボックス・11/12 と同じ公開写真5枚・アプリと同じ2段の聞き方）
+
+hydrogen はこの試しに入れていない（決まる前の試し）。hydrogen の試しは、デプロイのときに同じ写真で回す（下の「本番に出した記録」）。
+
+| モデル | 成功 | 平均秒数（1段目＋2段目） | B 牛丼（目安 633kcal） | C ビッグマック（目安 525kcal） |
+|---|---|---|---|---|
+| gemini-3.1-flash-lite（2回ずつ） | 10/10 | 4.2（最長 5.9） | 715・765 | 588・615 |
+| gemini-4-argon（基準・1回ずつ） | 5/5 | 19.3（最長 32.8） | 681 | 530 |
+
+- 3.1-flash-lite の答えは40回とも JSON だけ（2段目の total・dishes・questions も毎回そろう）
+- 料理の見分けは粗い: ビッグマックを「ダブルハンバーガー（3段バンズ）」と呼び、ラーメンのチャーシュー・水菜や和朝食の海苔を拾わない
+- 数字: ラーメン 545〜615（argon 727）、和朝食 834〜937（argon 777）。チェーン店の2つは argon のほうが目安に近い
+- 食事の種類: 和朝食を4回中3回「夕食」と答えた（argon は「朝食」）。お客様が種類を選んでいれば、そちらが使われる
+- 写真5枚・各1〜2回なので、正確さの順位までは言えない
+- 試しにかかった費用: Lovable のクレジット 4.2（エージェントへの依頼1回）
+
+### 変えたこと・変えていないこと
+
+- `MEAL_PRIMARY_MODEL` だけ。予備（gemini-3.8-flash）・時間切れ・聞き直しの決まりはそのまま
+- analyze-meal と meal-chat の両方が `_shared/mealAiModel.ts` を読むので、**両方をデプロイし直す**
+  （印は `2026-12-08-meal-hydrogen`・`2026-12-08-meal-chat-hydrogen`）
+- 戻すとき: `MEAL_PRIMARY_MODEL` を `google/gemini-4-argon` にし、`src/test/mealAiModel.test.ts` を直して、両方をデプロイし直す
+
+### 🔴 この依頼のとき、Lovable が頼んでいないコミットを2つ push した
+
+`5a850e8 Work in progress`（`.env`・`previewAuthStorage.ts`・`types.ts`）と `84b6de1 Changes`（`.lovable/mcp/manifest.json`）。
+`.env` の接続先が `*.lovable.cloud` に変わったが、同じバックエンドで Google の戻り先も変わらないことを確かめた
+（`mem/auth/social-login.md`）。main の CI は緑。戻していない。

@@ -68,7 +68,7 @@
   - おかしな直し方（範囲外の番号・負の値・1食 5,000kcal 超・名前なし・全部消える）は「読めない答え」として予備に聞き直す
     （「直しました」と言って直さない、を出さない）。**合計は料理の合計から計算し直す**
   - お客様の発言・AI の答えの中身はログに出さない
-- 共通: `_shared/aiGateway.ts`（AI を1回呼ぶ・時間切れ）、`_shared/mealAiModel.ts`（主 gemini-4-argon・予備 gemini-3.8-flash。
+- 共通: `_shared/aiGateway.ts`（AI を1回呼ぶ・時間切れ）、`_shared/mealAiModel.ts`（主 gemini-4-hydrogen（2026-12-08〜。それまでは gemini-4-argon）・予備 gemini-3.8-flash。
   会話の時間切れは 主40秒＋予備25秒）、`_shared/mealInput.ts`（分析の聞き方）、`_shared/mealChat.ts`（会話の決まり）
 
 ### 画面

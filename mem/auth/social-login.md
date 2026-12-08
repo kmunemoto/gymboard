@@ -252,6 +252,18 @@ Google  https://rrbfwitprzuevzytykrq.supabase.co/auth/v1/callback
                                       ↑ 素の Supabase
 ```
 
+### 2026-12-08: `.env` の接続先が `*.lovable.cloud` に変わったが、Google の戻り先は変わらない
+
+Lovable の自動コミット（`5a850e8`）が `.env` の `VITE_SUPABASE_URL` を
+`https://rrbfwitprzuevzytykrq.supabase.co` → `https://c--<uuid>-prod.lovable.cloud` に書き換えた（頼んでいない。Lovable 側の変更）。
+**同じバックエンドの別の入口**で、DB から旧・新の両方を叩いて確かめた:
+
+- `/auth/v1/authorize?provider=google` … どちらも `redirect_uri=https://rrbfwitprzuevzytykrq.supabase.co/auth/v1/callback`・
+  同じ client_id で Google のログイン画面まで進む（`redirect_uri_mismatch` は出ない）
+- `/functions/v1/analyze-meal` と対照の `send-push-notification` … どちらも 401・同じ `x-gymboard-build`
+
+→ **Google Cloud Console の承認済みリダイレクト URI は変えなくてよい。`.env` も戻さないこと**（Lovable が管理している値）。
+
 Apple 側の Domains は `oauth.lovable.app` / `gymboard.lovable.app` / `app.kyoto-salute.com`。
 
 ### 私が2回間違えた経緯

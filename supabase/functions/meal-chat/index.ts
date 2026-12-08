@@ -20,7 +20,7 @@ import { sendOpsPush } from "../_shared/opsPush.ts";
 // - 写真は AI に渡さない（料理の一覧で足りる。速さと費用のため）＝ Storage は触らない
 
 // どの版が動いているかを外から確かめるための印（mem/ops/edge-function-deploy.md）
-const BUILD = "2026-12-04-meal-chat";
+const BUILD = "2026-12-08-meal-chat-hydrogen";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

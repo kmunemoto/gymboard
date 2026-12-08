@@ -15,7 +15,7 @@ import { sendOpsPush } from "../_shared/opsPush.ts";
 
 // どの版が動いているかを外から確かめるための印（全部の応答に付く。中身は日付だけ）。
 // Edge Function は push でも Publish でも出ないので、デプロイの確認に使う（mem/ops/edge-function-deploy.md）。
-const BUILD = "2026-12-04-meal-retry";
+const BUILD = "2026-12-08-meal-hydrogen";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

@@ -81,6 +81,8 @@ SELECT net.http_post(
 SELECT id, status_code, left(content, 200) FROM net._http_response WHERE id = <id>;
 ```
 
+2026-12-08 から `.env` の接続先は `https://c--<uuid>-prod.lovable.cloud`（Lovable が書き換えた）。**DB からは旧ホスト（上の `*.supabase.co`）のままでよい**。新ホストも同じ関数に届く（どちらも同じ `x-gymboard-build` を返すことを確かめた。`mem/auth/social-login.md`）。
+
 判定は **404 かどうかだけ**:
 
 | 応答 | 意味 |

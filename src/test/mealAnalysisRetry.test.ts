@@ -454,7 +454,7 @@ describe("meal-chat（仮の数字の行とは話さない・残高切れを知�
   it("402 は運営に知らせる・通ったら「戻りました」・版の印を新しく", () => {
     expect(src).toContain("if (opsDb) await reportAiCreditOutage(opsDb, sendOpsPush);");
     expect(src).toContain("await reportAiRecovered(ops, sendOpsPush);");
-    expect(src).toContain('const BUILD = "2026-12-04-meal-chat";');
+    expect(src).toContain('const BUILD = "2026-12-08-meal-chat-hydrogen";');
   });
 });
 

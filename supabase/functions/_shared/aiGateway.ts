@@ -1,6 +1,6 @@
 // Lovable AI Gateway を1回呼ぶ（食事の分析 analyze-meal・食事の会話 meal-chat で共通）。
 //
-// - モデルと聞き直しは _shared/mealAiModel.ts（主: 一番賢いモデル・予備: 速いモデル）が決める
+// - モデルと聞き直しは _shared/mealAiModel.ts（主: gemini-4-hydrogen・予備: 速いモデル。2026-12-08〜）が決める
 // - 時間切れは AbortController で切る（Edge Function 全体の時間（約150秒）に収めるため）
 // - 推論の深さの指定は付けない（2026-11-09 の試しで遅く、料理を落とした。mem/features/meal-analysis-ai.md）
 // - 失敗は status つきの Error で投げる（429・402 は呼ぶ側がそのまま案内する）

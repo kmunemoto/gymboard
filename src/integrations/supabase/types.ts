@@ -2912,9 +2912,17 @@ export type Database = {
         Args: { p_tenant_id: string; p_user_id: string }
         Returns: boolean
       }
+      _may_touch_client_goal_image: {
+        Args: { p_name: string }
+        Returns: boolean
+      }
       _owner_staff_invite_code: {
         Args: { p_kind: string; p_regenerate: boolean }
         Returns: string
+      }
+      _training_goal_image_paths_ok: {
+        Args: { p_paths: string[]; p_user: string }
+        Returns: boolean
       }
       _workout_max_weight: {
         Args: { _sets: Json; _weight: number }

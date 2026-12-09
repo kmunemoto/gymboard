@@ -17,6 +17,10 @@ import i18n from "@/lib/i18n";
 import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
 
 const alt = (n: number, count: number) => (count > 1 ? `photo ${n}/${count}` : "photo");
+// 🔴 画面の文言は i18n から引く（リテラルで断言しない。src/test/forkHostileTests.test.ts）
+const tr = (k: string) => i18n.t(k);
+/** 「写真を全体で見る」の押せる写真（何枚かあるときは末尾に（n/N）が付くので、前方一致で探す） */
+const openButtons = () => screen.getAllByRole("button", { name: (name) => name.startsWith(tr("meals.photoViewer.open")) });
 
 beforeAll(async () => {
   await i18n.changeLanguage("ja");
@@ -28,7 +32,7 @@ afterEach(() => {
 
 const ONE = ["signed:a"];
 const THREE = ["signed:a", "signed:b", "signed:c"];
-const open = (i = 0) => fireEvent.click(screen.getAllByRole("button", { name: /写真を全体で見る/ })[i]);
+const open = (i = 0) => fireEvent.click(openButtons()[i]);
 const viewer = () => screen.getByTestId("meal-photo-viewer");
 const shown = () => within(viewer()).getAllByRole("img").map((el) => el.getAttribute("src"));
 
@@ -49,7 +53,7 @@ describe("カードの写真（見た目は今まで通り）", () => {
     expect(strip.className).toContain("h-40");
     expect(within(strip).getAllByRole("img").map((i) => i.getAttribute("src"))).toEqual(THREE);
     expect(screen.getByText("1/3")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /写真を全体で見る/ })).toHaveLength(3);
+    expect(openButtons()).toHaveLength(3);
   });
 });
 
@@ -65,8 +69,8 @@ describe("押すと、切り取らずに全体を見られる", () => {
     expect(full.className).not.toContain("object-cover");
     // 1枚のときは、枚数も前後の矢印も出さない
     expect(screen.getByTestId("meal-photo-viewer-counter")).toHaveTextContent("");
-    expect(screen.queryByRole("button", { name: "前の写真" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "次の写真" })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("meals.photoViewer.prev") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("meals.photoViewer.next") })).toBeNull();
     // カードの写真は切り取りのまま
     expect(screen.getAllByAltText("photo").some((i) => i.className.includes("object-cover"))).toBe(true);
   });
@@ -94,8 +98,8 @@ describe("押すと、切り取らずに全体を見られる", () => {
     render(<MealPhotoStrip urls={THREE} heightClass="h-48" alt={alt} />);
     open(0);
     expect(screen.getByTestId("meal-photo-viewer-counter")).toHaveTextContent("1/3");
-    expect(screen.queryByRole("button", { name: "前の写真" })).toBeNull();
-    expect(screen.getByRole("button", { name: "次の写真" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: tr("meals.photoViewer.prev") })).toBeNull();
+    expect(screen.getByRole("button", { name: tr("meals.photoViewer.next") })).toBeInTheDocument();
 
     // 横にめくった（スクロール位置から今何枚目かを読む）
     const scroller = screen.getByTestId("meal-photo-viewer-scroller");
@@ -103,13 +107,13 @@ describe("押すと、切り取らずに全体を見られる", () => {
     scroller.scrollLeft = 300;
     fireEvent.scroll(scroller);
     expect(screen.getByTestId("meal-photo-viewer-counter")).toHaveTextContent("2/3");
-    expect(screen.getByRole("button", { name: "前の写真" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "次の写真" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: tr("meals.photoViewer.prev") })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: tr("meals.photoViewer.next") })).toBeInTheDocument();
 
     scroller.scrollLeft = 600;
     fireEvent.scroll(scroller);
     expect(screen.getByTestId("meal-photo-viewer-counter")).toHaveTextContent("3/3");
-    expect(screen.queryByRole("button", { name: "次の写真" })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("meals.photoViewer.next") })).toBeNull();
   });
 
   it("矢印・キーボードの左右で、その枚数ぶん動く（スクロール位置が変わる）", () => {
@@ -118,7 +122,7 @@ describe("押すと、切り取らずに全体を見られる", () => {
     const scroller = screen.getByTestId("meal-photo-viewer-scroller");
     Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 300 });
     // jsdom は scrollTo を持たないので、部品は scrollLeft に直接入れる
-    fireEvent.click(screen.getByRole("button", { name: "次の写真" }));
+    fireEvent.click(screen.getByRole("button", { name: tr("meals.photoViewer.next") }));
     expect(scroller.scrollLeft).toBe(300);
     // スクロールが追いつく前にもう一度押しても、取りこぼさない
     fireEvent.keyDown(window, { key: "ArrowRight" });
@@ -134,7 +138,7 @@ describe("閉じ方（3つ）と、閉じたあと", () => {
   it("× で閉じる", () => {
     render(<MealPhotoStrip urls={ONE} heightClass="h-48" alt={alt} />);
     open();
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    fireEvent.click(screen.getByRole("button", { name: tr("common.close") }));
     expect(screen.queryByTestId("meal-photo-viewer")).toBeNull();
   });
 
@@ -182,8 +186,8 @@ describe("閉じ方（3つ）と、閉じたあと", () => {
     );
     open();
     const afterOpen = outer;
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-    fireEvent.click(screen.getByRole("button", { name: /写真を全体で見る/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("common.close") }));
+    fireEvent.click(openButtons()[0]);
     fireEvent.click(viewer());
     // 開く click は外へ伝わる（今まで通り）が、全体表示の中の click は外へ出ない
     expect(afterOpen).toBe(1);

@@ -825,7 +825,6 @@
       "answer": "回答AI的問題",
       "questionFromAi": "AI有問題想問你",
       "title": "和AI聊聊",
-      "staffNote": "負責的教練也能看到這段對話",
       "intro": "告訴AI份量、調味或剩下的部分，AI會修正記錄。關於營養的問題也可以隨時問。",
       "placeholder": "例如：白飯剩了一半",
       "sendAria": "傳送",

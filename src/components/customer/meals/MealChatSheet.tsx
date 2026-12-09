@@ -131,10 +131,9 @@ export const MealChatSheet = ({ meal, open, onClose, onMealUpdated, onMessagesCh
             <Bot className="w-4 h-4 text-accent" />
             {t("meals.chat.title")}
           </SheetTitle>
-          <SheetDescription className="text-xs">
-            {meal?.label}
-            <span className="block">{t("meals.chat.staffNote")}</span>
-          </SheetDescription>
+          {/* 2026-12-09 宗本さん「このやりとりはトレーナーも見られます の文字無くして」＝ここには食事の名前（種類・日時）だけ。
+              トレーナーのお客様詳細では、これまで通りやりとりが読める（ClientMealCard） */}
+          <SheetDescription className="text-xs">{meal?.label}</SheetDescription>
         </SheetHeader>
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3">

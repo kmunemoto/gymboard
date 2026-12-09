@@ -797,6 +797,13 @@
     "textOnlyLabel": "Text entry",
     "memoLabel": "Note",
     "mealPhotoNumberAlt": "Meal photo ({{n}}/{{count}})",
+    "photoViewer": {
+      "open": "View the whole photo",
+      "openNumbered": "View the whole photo ({{n}}/{{count}})",
+      "title": "Meal photos",
+      "prev": "Previous photo",
+      "next": "Next photo"
+    },
     "composer": {
       "titlePhotos": "Meal details",
       "titleText": "Describe your meal",
@@ -818,7 +825,6 @@
       "answer": "Answer the AI",
       "questionFromAi": "The AI has a question",
       "title": "Chat with AI",
-      "staffNote": "Your trainer can also see this conversation",
       "intro": "Tell the AI about amounts, seasoning or leftovers and it will correct the record. You can also ask anything about nutrition.",
       "placeholder": "e.g. I left half of the rice",
       "sendAria": "Send",

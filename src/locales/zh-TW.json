@@ -797,6 +797,13 @@
     "textOnlyLabel": "文字記錄",
     "memoLabel": "備註",
     "mealPhotoNumberAlt": "飲食照片（{{n}}/{{count}}）",
+    "photoViewer": {
+      "open": "查看完整照片",
+      "openNumbered": "查看完整照片（{{n}}/{{count}}）",
+      "title": "飲食照片",
+      "prev": "上一張照片",
+      "next": "下一張照片"
+    },
     "composer": {
       "titlePhotos": "飲食資訊",
       "titleText": "用文字記錄",
@@ -818,7 +825,6 @@
       "answer": "回答AI的問題",
       "questionFromAi": "AI有問題想問你",
       "title": "和AI聊聊",
-      "staffNote": "負責的教練也能看到這段對話",
       "intro": "告訴AI份量、調味或剩下的部分，AI會修正記錄。關於營養的問題也可以隨時問。",
       "placeholder": "例如：白飯剩了一半",
       "sendAria": "傳送",

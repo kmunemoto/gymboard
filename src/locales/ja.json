@@ -797,6 +797,13 @@
     "textOnlyLabel": "文章で記録",
     "memoLabel": "メモ",
     "mealPhotoNumberAlt": "食事写真（{{n}}/{{count}}）",
+    "photoViewer": {
+      "open": "写真を全体で見る",
+      "openNumbered": "写真を全体で見る（{{n}}/{{count}}）",
+      "title": "食事の写真",
+      "prev": "前の写真",
+      "next": "次の写真"
+    },
     "composer": {
       "titlePhotos": "食事の情報",
       "titleText": "文章で記録",
@@ -818,7 +825,6 @@
       "answer": "AIの質問に答える",
       "questionFromAi": "AIから質問があります",
       "title": "AIと話す",
-      "staffNote": "このやりとりは担当トレーナーも見られます",
       "intro": "量や味付け、残した分などを教えてくれたら、AIが記録を直します。栄養のこともなんでも聞いてください。",
       "placeholder": "例：ご飯は半分残しました",
       "sendAria": "送信",

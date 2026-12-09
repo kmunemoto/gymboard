@@ -20,6 +20,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import i18n from "@/lib/i18n";
+import { readFileSync } from "node:fs";
 
 const UID = "941a39ea-0000-4000-8000-000000000001";
 const path = (n: number) => `${UID}/1793460000000-${n}-photo.jpg`;
@@ -291,7 +292,8 @@ describe("🔴 AI と話す（詳しく伝える・質問に答える）", () =>
     fireEvent.click(await screen.findByTestId("meal-ai-question"));
 
     const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByText(t("meals.chat.staffNote"))).toBeInTheDocument();
+    // 2026-12-09: 板の見出しの「このやりとりは担当トレーナーも見られます」は消した（宗本さん）。文言のキーごと無い
+    expect(i18n.exists("meals.chat.staffNote")).toBe(false);
     await within(sheet).findByText(/ご飯は普通盛りでしたか？/);
 
     fireEvent.change(within(sheet).getByLabelText(t("meals.chat.placeholder")), { target: { value: "大盛りでした" } });
@@ -461,5 +463,16 @@ describe("🔴 AI の分析に失敗したとき（2026-12-04: クレジット�
     expect(await screen.findAllByTestId("meal-analysis-failed")).toHaveLength(3);
     expect(screen.getAllByText(t("meals.analysisFailed.description"))).toHaveLength(1);
     expect(screen.getAllByText(t("meals.analysisFailed.descriptionManual"))).toHaveLength(2);
+  });
+});
+
+describe("会話の板の見出し（2026-12-09）", () => {
+  it("食事の名前（種類・日時）だけ。「このやりとりはトレーナーも見られます」の注意書きは出さない（宗本さん）", () => {
+    const code = readFileSync("src/components/customer/meals/MealChatSheet.tsx", "utf8")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(code).not.toContain("staffNote");
+    expect(code).toContain('<SheetDescription className="text-xs">{meal?.label}</SheetDescription>');
   });
 });

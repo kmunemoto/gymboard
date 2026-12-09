@@ -797,6 +797,13 @@
     "textOnlyLabel": "Text entry",
     "memoLabel": "Note",
     "mealPhotoNumberAlt": "Meal photo ({{n}}/{{count}})",
+    "photoViewer": {
+      "open": "View the whole photo",
+      "openNumbered": "View the whole photo ({{n}}/{{count}})",
+      "title": "Meal photos",
+      "prev": "Previous photo",
+      "next": "Next photo"
+    },
     "composer": {
       "titlePhotos": "Meal details",
       "titleText": "Describe your meal",

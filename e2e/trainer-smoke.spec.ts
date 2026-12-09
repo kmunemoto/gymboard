@@ -278,4 +278,57 @@ test.describe("お客様側の主要導線", () => {
     ).toBe(count);
     expect(errors, `タブ巡回で例外が出ている:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  // 食事の写真を押すと、切り取らずに全体が全画面で開く（2026-12-09）。
+  // ユニットテスト（jsdom）では CSS の重なりが見えない。下部ナビ（固定）の上に出ているか、押せる状態かは、ここで見る。
+  test("食事の写真を押すと、全体が全画面で開き、Escape で閉じる", async ({ page }) => {
+    const errors = watchErrors(page);
+    await gotoApp(page);
+
+    // 文言で判定しない: ナビを順に押して、写真の並び（data-testid）が出るタブを探す
+    const nav = page.getByRole("navigation").getByRole("button");
+    const strip = page.getByTestId("meal-photo-strip").first();
+    let found = false;
+    for (let i = 0; i < (await nav.count()) && !found; i++) {
+      await nav.nth(i).click();
+      found = await strip.waitFor({ timeout: 2_000 }).then(() => true, () => false);
+    }
+    expect(found, "どのタブにも、食事の写真（meal-photo-strip）が出ませんでした").toBe(true);
+
+    // カードの写真は枠いっぱいに敷く（切れる）。押すと、全体を見せる（contain）
+    await expect(strip.locator("img").first()).toHaveCSS("object-fit", "cover");
+    await strip.locator("button").nth(1).click();
+    const viewer = page.getByTestId("meal-photo-viewer");
+    await expect(viewer).toBeVisible();
+    await expect(viewer.locator("img").nth(1)).toHaveCSS("object-fit", "contain");
+
+    // 押した写真（2枚目）から始まる
+    await expect(page.getByTestId("meal-photo-viewer-counter")).toHaveText(/^2\//);
+
+    // 🔴 画面全体を覆い、下部ナビ（固定）より上にある。画面の下の端を押しても、全体表示の中に当たる
+    const vp = page.viewportSize()!;
+    const box = (await viewer.boundingBox())!;
+    expect(Math.round(box.width)).toBe(vp.width);
+    expect(Math.round(box.height)).toBe(vp.height);
+    const onTop = await page.evaluate(
+      ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-testid="meal-photo-viewer"]'),
+      [vp.width / 2, vp.height - 24],
+    );
+    expect(onTop, "下部ナビが全体表示の上に出ています").toBe(true);
+
+    // 写真は画面の中に収まる（はみ出さない）
+    const img = (await viewer.locator("img").nth(1).boundingBox())!;
+    expect(img.x).toBeGreaterThanOrEqual(0);
+    expect(img.x + img.width).toBeLessThanOrEqual(vp.width + 1);
+    expect(img.y).toBeGreaterThanOrEqual(0);
+    expect(img.y + img.height).toBeLessThanOrEqual(vp.height + 1);
+
+    // 開いている間は背後をスクロールさせない。Escape で閉じると元に戻る
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
+
+    expect(errors, `食事の写真の全体表示で例外が出ている:\n${errors.join("\n")}`).toEqual([]);
+  });
 });

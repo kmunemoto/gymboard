@@ -797,6 +797,13 @@
     "textOnlyLabel": "글로 기록",
     "memoLabel": "메모",
     "mealPhotoNumberAlt": "식사 사진 ({{n}}/{{count}})",
+    "photoViewer": {
+      "open": "사진 전체 보기",
+      "openNumbered": "사진 전체 보기 ({{n}}/{{count}})",
+      "title": "식사 사진",
+      "prev": "이전 사진",
+      "next": "다음 사진"
+    },
     "composer": {
       "titlePhotos": "식사 정보",
       "titleText": "글로 기록",

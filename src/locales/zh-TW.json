@@ -797,6 +797,13 @@
     "textOnlyLabel": "文字記錄",
     "memoLabel": "備註",
     "mealPhotoNumberAlt": "飲食照片（{{n}}/{{count}}）",
+    "photoViewer": {
+      "open": "查看完整照片",
+      "openNumbered": "查看完整照片（{{n}}/{{count}}）",
+      "title": "飲食照片",
+      "prev": "上一張照片",
+      "next": "下一張照片"
+    },
     "composer": {
       "titlePhotos": "飲食資訊",
       "titleText": "用文字記錄",

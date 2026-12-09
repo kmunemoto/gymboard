@@ -95,6 +95,10 @@
 3. Web: Publish（`9d78a46`）
 4. ネイティブ: **iOS は 2.0.2 から**（#195・12/02 アップロード。12/05 の合図でリリース済みとして記録）。Android は 12/02 の手元のビルドから
 
+## 写真を押すと全体が見られる（2026-12-09）
+
+カードの写真は枠いっぱいに敷く（切れる）。押すと、切り取らずに全体を全画面で見られる。詳細は `mem/features/meal-photo-viewer.md`。
+
 ## 見張り
 
 - `src/test/mealPhotosTextChat.migration.test.ts`（DB・RLS・delete_my_gym）

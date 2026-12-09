@@ -466,6 +466,94 @@ describe("🔴 AI の分析に失敗したとき（2026-12-04: クレジット�
   });
 });
 
+describe("🔴 会話の板に食事の写真を出す（2026-12-09 宗本さん「質問に答えるときに全体を見られるように。それお願いします」）", () => {
+  const question = "より正確に記録するために、よければ教えてください。\n・ご飯は普通盛りでしたか？";
+  const chatRow = (mealId: string) => ({
+    id: `c-${mealId}`, meal_id: mealId, role: "assistant", content: question, updated_meal: false, created_at: "2026-12-02T03:01:00Z",
+  });
+  const openChat = async () => {
+    render(<CustomerMeals />);
+    fireEvent.click(await screen.findByTestId("meal-ai-question"));
+    return screen.findByRole("dialog"); // 板（Radix）。全体表示を開くと dialog が2つになるので、先に取っておく
+  };
+
+  it("見出しに、食事の写真が小さく出る（何枚かあれば枚数つき）", async () => {
+    db.meals = [meal({ id: "m1", image_urls: [path(0), path(1), path(2)] })];
+    db.chat = [chatRow("m1")];
+    const sheet = await openChat();
+    const thumb = within(sheet).getByTestId("meal-chat-photo");
+    expect(thumb.querySelector("img")).toHaveAttribute("src", `signed:${path(0)}`);
+    expect(thumb).toHaveTextContent("3");
+    expect(thumb).toHaveAccessibleName(t("meals.photoViewer.open"));
+  });
+
+  it("1枚なら枚数は出さない。文章だけの記録（写真なし）には出さない", async () => {
+    db.meals = [meal({ id: "m1", image_url: path(0), image_urls: null })];
+    db.chat = [chatRow("m1")];
+    const sheet = await openChat();
+    expect(within(sheet).getByTestId("meal-chat-photo")).toHaveTextContent("");
+    cleanup();
+
+    db.meals = [meal({ id: "t1", image_url: "", image_urls: null, description: "醤油ラーメンと餃子6個" })];
+    db.chat = [chatRow("t1")];
+    const sheet2 = await openChat();
+    expect(within(sheet2).queryByTestId("meal-chat-photo")).toBeNull();
+  });
+
+  it("🔴 押すと、全体表示が**板の中**に開く（板の外だと Radix が「外」と見なして押せない）。全部の写真が並ぶ", async () => {
+    db.meals = [meal({ id: "m1", image_urls: [path(0), path(1), path(2)] })];
+    db.chat = [chatRow("m1")];
+    const sheet = await openChat();
+    fireEvent.click(within(sheet).getByTestId("meal-chat-photo"));
+    const viewer = screen.getByTestId("meal-photo-viewer");
+    expect(sheet.contains(viewer)).toBe(true);
+    expect(within(viewer).getAllByRole("img").map((i) => i.getAttribute("src"))).toEqual([
+      `signed:${path(0)}`, `signed:${path(1)}`, `signed:${path(2)}`,
+    ]);
+    expect(screen.getByTestId("meal-photo-viewer-counter")).toHaveTextContent("1/3");
+  });
+
+  it("🔴 Escape は、全体表示だけを閉じる（板は残る）。もう一度押すと板が閉じる", async () => {
+    db.meals = [meal({ id: "m1", image_urls: [path(0), path(1)] })];
+    db.chat = [chatRow("m1")];
+    const sheet = await openChat();
+    fireEvent.click(within(sheet).getByTestId("meal-chat-photo"));
+    expect(screen.getByTestId("meal-photo-viewer")).toBeInTheDocument();
+
+    // Radix は document で Escape を見る。全体表示は window で見る（document のあとに届く）
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("meal-photo-viewer")).toBeNull();
+    expect(screen.getByTestId("meal-chat-photo")).toBeInTheDocument(); // 板は残っている
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("meal-chat-photo")).toBeNull());
+  });
+
+  it("全体表示の × で閉じても、板は残る（入力欄はそのまま）", async () => {
+    db.meals = [meal({ id: "m1", image_urls: [path(0), path(1)] })];
+    db.chat = [chatRow("m1")];
+    const sheet = await openChat();
+    fireEvent.click(within(sheet).getByTestId("meal-chat-photo"));
+    fireEvent.click(screen.getByTestId("meal-photo-viewer-close"));
+    expect(screen.queryByTestId("meal-photo-viewer")).toBeNull();
+    expect(within(sheet).getByLabelText(t("meals.chat.placeholder"))).toBeInTheDocument();
+  });
+
+  it("つなぎ方: 板の中に出す（ref・container）・Escape を板に渡さない・写真は共通の関数で作る", () => {
+    const strip = (f: string) =>
+      readFileSync(f, "utf8").replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const sheet = strip("src/components/customer/meals/MealChatSheet.tsx");
+    expect(sheet).toContain("ref={setContentEl}");
+    expect(sheet).toContain("container={contentEl}");
+    expect(sheet).toContain("onEscapeKeyDown");
+    expect(sheet).toContain("if (viewerAt !== null) e.preventDefault();");
+    const meals = strip("src/components/customer/CustomerMeals.tsx");
+    expect(meals).toContain("photos: mealPhotoDisplayUrls(meal)");
+    expect(meals).toContain("urls={mealPhotoDisplayUrls(meal)}");
+    expect(strip("src/components/trainer/clientDetail/ClientMealCard.tsx")).toContain("urls={mealPhotoDisplayUrls(meal)}");
+  });
+});
+
 describe("会話の板の見出し（2026-12-09）", () => {
   it("食事の名前（種類・日時）だけ。「このやりとりはトレーナーも見られます」の注意書きは出さない（宗本さん）", () => {
     const code = readFileSync("src/components/customer/meals/MealChatSheet.tsx", "utf8")

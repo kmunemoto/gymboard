@@ -20,7 +20,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { storage: { from: () => ({ createSignedUrls: (...a: unknown[]) => createSignedUrls(...a), createSignedUrl }) } },
 }));
 
-import { getMealPhotoUrl, isPlainStoragePath, mealPhotoSources, resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
+import { getMealPhotoUrl, isPlainStoragePath, mealPhotoDisplayUrls, mealPhotoSources, resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
 
 const U = "941a39ea-0000-4000-8000-000000000001";
 const p = (n: number) => `${U}/1793460000000-${n}-photo.jpg`;
@@ -99,5 +99,24 @@ describe("🔴 まとめて署名を頼む（パスは URL ではなく本文で
     const lib = readFileSync("src/lib/mealPhotoUrl.ts", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(lib).not.toMatch(/\.createSignedUrl\(/);
     expect(lib).toMatch(/\.createSignedUrls\(chunk, 3600\)/);
+  });
+});
+
+
+describe("mealPhotoDisplayUrls（カード・会話の板・全体表示が同じ並びを使う。2026-12-09）", () => {
+  it("何枚かあれば、署名つき URL の一覧をそのまま", () => {
+    expect(mealPhotoDisplayUrls({
+      image_url: p(0), image_urls: [p(0), p(1)], resolved_image_url: "s:0", resolved_image_urls: ["s:0", "s:1"],
+    })).toEqual(["s:0", "s:1"]);
+  });
+
+  it("今までの行（1枚）は resolved_image_url。まだ署名できていなければ image_url", () => {
+    expect(mealPhotoDisplayUrls({ image_url: p(0), image_urls: null, resolved_image_url: "s:0", resolved_image_urls: [] })).toEqual(["s:0"]);
+    expect(mealPhotoDisplayUrls({ image_url: "https://example.com/a.jpg", image_urls: null })).toEqual(["https://example.com/a.jpg"]);
+  });
+
+  it("🔴 文章だけの記録（写真なし）は空。空の URL の写真を1枚出さない", () => {
+    expect(mealPhotoDisplayUrls({ image_url: "", image_urls: null, resolved_image_url: "", resolved_image_urls: [] })).toEqual([]);
+    expect(mealPhotoDisplayUrls({ image_url: null, image_urls: [] })).toEqual([]);
   });
 });

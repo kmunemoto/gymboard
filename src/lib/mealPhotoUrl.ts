@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { MAX_MEAL_PHOTOS } from "@/lib/mealEntry";
+import { MAX_MEAL_PHOTOS, mealPhotoPaths } from "@/lib/mealEntry";
 
 /**
  * 食事の写真を画面に出せる URL にする。
@@ -42,6 +42,21 @@ export const mealPhotoSources = (meal: MealPhotoSource): { url?: string; path?: 
   }
   if (!meal.image_url) return [];
   return [isHttpUrl(meal.image_url) ? { url: meal.image_url } : { path: meal.image_url }];
+};
+
+/** 食事の写真の一覧に、署名つき URL がついたもの（お客様の食事の画面・トレーナーのカードの行） */
+export interface MealPhotoDisplayFields extends MealPhotoSource {
+  resolved_image_url?: string | null;
+  resolved_image_urls?: string[] | null;
+}
+
+/**
+ * 画面に出す写真の URL の一覧（カードの写真・会話の板の写真・全体表示で、同じ並びを使う。2026-12-09）。
+ * 写真の無い（文章だけの）記録は空。何枚かあれば署名つき URL の一覧、今までの行（1枚）は `resolved_image_url`。
+ */
+export const mealPhotoDisplayUrls = (meal: MealPhotoDisplayFields): string[] => {
+  if (mealPhotoPaths(meal).length === 0) return [];
+  return meal.resolved_image_urls?.length ? meal.resolved_image_urls : [meal.resolved_image_url || meal.image_url || ""];
 };
 
 const SIGN_CHUNK = 100;

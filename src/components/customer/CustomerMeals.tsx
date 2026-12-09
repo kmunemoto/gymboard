@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
+import { mealPhotoDisplayUrls, resolveMealPhotoUrls } from "@/lib/mealPhotoUrl";
 import { autoMealType, buildMealInsert, capMealPhotos, isMealTypeOption, MAX_MEAL_PHOTOS, mealPhotoPaths, mealPhotoStoragePath } from "@/lib/mealEntry";
 import { countsTowardMealTotals, mealAnalysisState, mealServerWillRetry, type MealAnalysisState } from "@/lib/mealAnalysisState";
 import { prepareMealPhoto } from "@/lib/mealImage";
@@ -95,7 +95,7 @@ const CustomerMeals = () => {
 
   // 食事ごとの AI との会話
   // 閉じても最後に開いた食事は持っておく（閉じる動きのあいだ中身を消さない）。別の食事を開いたら板ごと作り直す（key）
-  const [chatMeal, setChatMeal] = useState<{ id: string; label: string } | null>(null);
+  const [chatMeal, setChatMeal] = useState<{ id: string; label: string; photos?: string[] } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatSummaries, setChatSummaries] = useState<Map<string, MealChatSummary>>(new Map());
 
@@ -516,7 +516,7 @@ const CustomerMeals = () => {
                     <div className={mealPhotoPaths(meal).length ? "relative" : "relative bg-accent/5 px-4 pt-12 pb-4"}>
                       {mealPhotoPaths(meal).length ? (
                         <MealPhotoStrip
-                          urls={meal.resolved_image_urls?.length ? meal.resolved_image_urls : [meal.resolved_image_url || meal.image_url]}
+                          urls={mealPhotoDisplayUrls(meal)}
                           heightClass="h-48"
                           alt={(n, count) => (count > 1 ? t("meals.mealPhotoNumberAlt", { n, count }) : t("meals.mealPhotoAlt"))}
                         />
@@ -577,7 +577,7 @@ const CustomerMeals = () => {
                         <MealChatEntry
                           summary={chatSummaries.get(meal.id)}
                           onOpen={() => {
-                            setChatMeal({ id: meal.id, label: `${meal.meal_type}・${formatDate(meal.created_at)}` });
+                            setChatMeal({ id: meal.id, label: `${meal.meal_type}・${formatDate(meal.created_at)}`, photos: mealPhotoDisplayUrls(meal) });
                             setChatOpen(true);
                           }}
                         />

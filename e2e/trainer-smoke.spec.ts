@@ -331,4 +331,65 @@ test.describe("お客様側の主要導線", () => {
 
     expect(errors, `食事の写真の全体表示で例外が出ている:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  // AI との会話の板（Radix の Sheet）に出した食事の写真から、全体表示を開く（2026-12-09）。
+  // 🔴 jsdom では見えない Radix との相性をここで見る: 板の「外」（body）に出すと、body が pointer-events: none で押せず、
+  //    押せたとしても板が閉じる。Escape も、全体表示だけ閉じて板は残る必要がある。
+  test("会話の板の写真を押すと、全体が板の上に開く。押せて、Escape・×では全体表示だけが閉じる", async ({ page }) => {
+    const errors = watchErrors(page);
+    await gotoApp(page);
+
+    // 文言で判定しない: ナビを順に押して、「AI の質問」（data-testid）が出るタブを探す
+    const nav = page.getByRole("navigation").getByRole("button");
+    const question = page.getByTestId("meal-ai-question").first();
+    let found = false;
+    for (let i = 0; i < (await nav.count()) && !found; i++) {
+      await nav.nth(i).click();
+      found = await question.waitFor({ timeout: 2_000 }).then(() => true, () => false);
+    }
+    expect(found, "どのタブにも、AI の質問（meal-ai-question）が出ませんでした").toBe(true);
+    await question.click();
+
+    const photo = page.getByTestId("meal-chat-photo");
+    const viewer = page.getByTestId("meal-photo-viewer");
+    await expect(photo).toBeVisible();
+
+    // 押せる（板の外に出していると、ここで押せずに止まる）。全体表示は板の中にあり、画面の下の端も覆う
+    await photo.click();
+    await expect(viewer).toBeVisible();
+    const vp = page.viewportSize()!;
+    const layering = await page.evaluate(([x, y]) => {
+      const v = document.querySelector('[data-testid="meal-photo-viewer"]');
+      const top = document.elementFromPoint(x, y);
+      return {
+        insideSheet: !!v?.parentElement?.closest('[role="dialog"]'),
+        onTop: !!top?.closest('[data-testid="meal-photo-viewer"]'),
+      };
+    }, [vp.width / 2, vp.height - 24]);
+    expect(layering.insideSheet, "全体表示が板の外に出ています").toBe(true);
+    expect(layering.onTop, "板・下部ナビが全体表示の上に出ています").toBe(true);
+
+    // めくれる（全体表示の中のボタンが押せる）
+    await page.getByTestId("meal-photo-viewer-scroller").evaluate((el) => (el.scrollLeft = 0));
+    await expect(page.getByTestId("meal-photo-viewer-counter")).toHaveText(/^1\//);
+
+    // Escape: 全体表示だけが閉じ、板は残る
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(photo).toBeVisible();
+
+    // × でも、全体表示だけが閉じる（押せる）。板の入力欄はそのまま使える
+    await photo.click();
+    await expect(viewer).toBeVisible();
+    await page.getByTestId("meal-photo-viewer-close").click();
+    await expect(viewer).toHaveCount(0);
+    await expect(photo).toBeVisible();
+    await page.locator('[role="dialog"] textarea').fill("x");
+
+    // 全体表示が無ければ、Escape は今まで通り板を閉じる
+    await page.keyboard.press("Escape");
+    await expect(photo).toHaveCount(0);
+
+    expect(errors, `会話の板の写真で例外が出ている:\n${errors.join("\n")}`).toEqual([]);
+  });
 });

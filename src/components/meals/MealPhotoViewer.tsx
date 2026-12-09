@@ -13,7 +13,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
  * 押すと、この全画面で**全体**（object-contain）を見せる。何枚かあれば横にめくれる（カードと同じ scroll-snap）。
  *
  * - お客様の食事の画面・トレーナーのお客様詳細で共通（`MealPhotoStrip` から開く）
- * - 🔴 `document.body` に出す（createPortal）。カードの `.card-hover` は押している間 transform が付くことがあり、
+ * - 🔴 既定は `document.body` に出す（createPortal）。Radix の板の中から開くときは `container` で板の要素を渡す（下）。カードの `.card-hover` は押している間 transform が付くことがあり、
  *   transform の中の `position: fixed` は画面ではなくカードに対して置かれてしまう
  * - 閉じ方は、×・背景を押す・Escape の3つ（Android で詰まらないように。`ImageLightbox` と同じ考え方）。
  *   写真そのものを押しても閉じない（拡大して見たいので誤爆させない）
@@ -28,9 +28,15 @@ interface MealPhotoViewerProps {
   onClose: () => void;
   /** 写真の説明（読み上げ）。n 枚目 / 全部で count 枚 */
   alt: (n: number, count: number) => string;
+  /**
+   * 出す先。既定は document.body。
+   * 🔴 Radix の板（Sheet・Dialog）の**中から**開くときは、その板の要素を渡す。板の外（body）に出すと、Radix が「外」と見なして
+   *    押せなくなり（body は pointer-events: none）、押すと板が閉じてしまう（2026-12-09 会話の板）
+   */
+  container?: Element | null;
 }
 
-export const MealPhotoViewer = ({ urls, startIndex, onClose, alt }: MealPhotoViewerProps) => {
+export const MealPhotoViewer = ({ urls, startIndex, onClose, alt, container }: MealPhotoViewerProps) => {
   const { t } = useTranslation();
   const count = urls.length;
   const first = Math.min(Math.max(0, startIndex), Math.max(0, count - 1));
@@ -102,6 +108,7 @@ export const MealPhotoViewer = ({ urls, startIndex, onClose, alt }: MealPhotoVie
             e.stopPropagation();
             onClose();
           }}
+          data-testid="meal-photo-viewer-close"
           aria-label={t("common.close")}
           className="w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center"
         >
@@ -165,6 +172,6 @@ export const MealPhotoViewer = ({ urls, startIndex, onClose, alt }: MealPhotoVie
 
       <div className="shrink-0" style={{ height: "max(env(safe-area-inset-bottom, 0px), 0.5rem)" }} />
     </div>,
-    document.body,
+    container ?? document.body,
   );
 };

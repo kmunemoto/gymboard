@@ -7,6 +7,7 @@ import { DumbbellLoader } from "@/components/ui/dumbbell-loader";
 import { MealPhotoStrip } from "@/components/meals/MealPhotoStrip";
 import { MealChatLog } from "@/components/meals/MealChatLog";
 import { mealPhotoPaths } from "@/lib/mealEntry";
+import { mealPhotoDisplayUrls } from "@/lib/mealPhotoUrl";
 import { fetchMealChat, type MealChatMessage } from "@/lib/mealChat";
 import { mealAnalysisState, mealServerWillRetry } from "@/lib/mealAnalysisState";
 import type { MealRecord } from "./types";
@@ -31,7 +32,7 @@ export const ClientMealCard = ({ meal }: { meal: MealRecord }) => {
         <div className={hasPhotos ? "relative" : "relative bg-accent/5 px-3 pt-10 pb-3"}>
           {hasPhotos ? (
             <MealPhotoStrip
-              urls={meal.resolved_image_urls?.length ? meal.resolved_image_urls : [meal.resolved_image_url || meal.image_url]}
+              urls={mealPhotoDisplayUrls(meal)}
               heightClass="h-40"
               alt={(n, count) => (count > 1 ? t("meals.mealPhotoNumberAlt", { n, count }) : t("clientDetail.mealPhotoAlt"))}
             />

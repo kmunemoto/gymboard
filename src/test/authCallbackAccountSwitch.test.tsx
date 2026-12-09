@@ -10,9 +10,9 @@
  * 直し方: #access_token は受け取らない（正規の経路は PKCE の ?code= と ?token_hash= だけ）。
  * token_hash は、すでに誰かがログインしていたら、切り替える前に「今のアカウント」を見せて選んでもらう。
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import i18n from "@/lib/i18n";
 
 const h = vi.hoisted(() => ({ session: null as null | { user: { email?: string } } }));
@@ -40,13 +40,32 @@ function Harness({ onResult }: { onResult: (ok: boolean) => void }) {
 const ask = async () => {
   const results: boolean[] = [];
   render(<Harness onResult={(ok) => results.push(ok)} />);
-  fireEvent.click(screen.getByText("ask"));
+  // 🔴 act の中で待つ（2026-12-09 CI run 850 で「Esc で閉じたら進まない」が落ちた）。
+  // confirmSwitch は getSession を await してからダイアログを開くので、開く更新は click の「後」に起きる。
+  // act の外だと React は自分の段取りで何回かに分けて描き、タイトルが見えた時点では、Radix はまだ
+  // Esc を受け付けていない（層を登録して描き直すまで数ミリ秒）。CI の Node 20 では、その隙に
+  // findByText が返って Esc が空振りした（手元の Node 22 では順番が逆で再現しない）。
+  // act で待てば、ここを抜けた時点で描画も effect も全部済んでいる。経緯は mem/ops/component-tests.md
+  await act(async () => {
+    fireEvent.click(screen.getByText("ask"));
+  });
   return results;
 };
 
 describe("useAccountSwitchConfirm: ログイン中なら、切り替える前に確かめる", () => {
   beforeEach(() => {
     h.session = null;
+    vi.spyOn(console, "error");
+  });
+
+  afterEach(() => {
+    // React が「act の外で状態が変わった」と言ったら、テストが描画の途中を見ている（上の ask を参照）。
+    // Node 22 では緑のまま通ってしまうので、警告そのものを落とす理由にする
+    const actWarnings = vi
+      .mocked(console.error)
+      .mock.calls.filter((args) => String(args[0]).includes("not wrapped in act"));
+    vi.mocked(console.error).mockRestore();
+    expect(actWarnings).toEqual([]);
   });
 
   it("ログインしていなければ、何も出さずに進む（今まで通り）", async () => {

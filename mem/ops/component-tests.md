@@ -33,6 +33,33 @@ rm -rf node_modules/.vite
 **なぜ再現しないのかの説明**（今回はキャッシュ）まで辿ること。
 説明がつかないうちは緑を信用しない。
 
+## 🔴 CI は Node 20、手元は Node 22。タイミング次第のテストは手元で再現しないことがある（2026-12-09）
+
+`authCallbackAccountSwitch.test.tsx` の「Esc で閉じたら進まない」が、宗本さんの版数変更だけの
+コミット（run 850）で落ちた。ダイアログが開いたまま Esc が空振りし、`waitFor` の 1 秒で切れた。
+
+- **仕組み**: `confirmSwitch` は `getSession` を await してからダイアログを開く＝開く更新が
+  click の後（act の外）で起きる。React は自分の段取りで数回に分けて描き、タイトルが DOM に出た
+  瞬間には、Radix の層の登録→描き直し→effect がまだ終わっておらず **Esc を受け付けない**
+  （タイトルが出た直後に押すと 8/8 空振り、少し後なら 8/8 効く）。
+- **なぜ手元で再現しないか**: `findByText` は見つけた後に内部で `setTimeout(0)` を1回待つ。
+  タイトルが出た直後にプロセスが 3ms 止まる条件で、Node 20 だとこのタイマーが React の
+  次の処理より先に走って **20回中19回** 空振りした。Node 22 では React が先で 20/20 通る
+  （普段も、準備が整ってから 0.03ms 差で押していた）。CI の混雑で数ミリ秒止まるのは普通に起きる。
+- **直し方**: 非同期で開くものは `await act(async () => { fireEvent.click(...) })` で待つ。
+  抜けた時点で描画も effect も済んでいる。さらにそのファイルでは `console.error` を見張り、
+  React の **「not wrapped in act」警告が出たら落とす**ようにした（Node 22 でも元の書き方が確実に赤になる）。
+- **疑わしいときは CI と同じ Node 20 で回す**（スクラッチに入れて使う。リポジトリは汚さない）:
+
+```bash
+S=<スクラッチ>; mkdir -p $S/node20 && (cd $S/node20 && npm i --no-save node-linux-x64@20.20.2)
+N20=$S/node20/node_modules/node-linux-x64/bin/node
+PATH=$(dirname $N20):$PATH $N20 node_modules/vitest/vitest.mjs run src/test/<ファイル>
+```
+
+ログに **「An update to X inside a test was not wrapped in act(...)」** が出ているテストは、
+同じ種類の時限爆弾を持っている可能性がある（2026-12-09 時点で TrialBooking のテストに多数）。
+
 ## 経緯
 
 テストは18ファイル・157件あったが、**すべて純粋関数のテスト**で、コンポーネントを1つも

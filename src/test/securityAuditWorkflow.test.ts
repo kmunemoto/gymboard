@@ -1,8 +1,9 @@
 /**
- * 定期セキュリティ点検の台本（2026-11-01・宗本さん「保存しておいて、点検をたまに回して」）。
+ * セキュリティ点検の台本（2026-11-01・宗本さん「保存しておいて、点検をたまに回して」）。
  *   `.claude/workflows/gymboard-security-audit.js`・`mem/ops/security-audit.md`
  *
- * 月1回の予定がこの台本を名前（見つからなければファイルのパス）で回す。台本が壊れていると、点検は黙って動かない。
+ * 月1回の定期実行は 2026-12-11 にやめた（宗本さん「点検もう今後やらなくていいです」。予定は無効）。
+ * 台本は、頼まれて手で回すときのために残してある。台本が壊れていると、そのときに黙って動かない。
  * リポジトリは公開なので、ジムの ID・秘密の値を台本に書かないことも見張る。
  */
 import { describe, it, expect } from "vitest";
@@ -12,7 +13,7 @@ const PATH = ".claude/workflows/gymboard-security-audit.js";
 const src = readFileSync(PATH, "utf8");
 const memo = readFileSync("mem/ops/security-audit.md", "utf8");
 
-describe("定期点検の台本", () => {
+describe("セキュリティ点検の台本", () => {
   it("構文が正しい（Workflow と同じく、async の本体として読める）", () => {
     expect(src.startsWith("export const meta = {")).toBe(true);
     const body = src.replace(/^export const meta =/, "const meta =");
@@ -20,7 +21,7 @@ describe("定期点検の台本", () => {
     expect(() => new AsyncFunction("args", "agent", "pipeline", "parallel", "log", "phase", body)).not.toThrow();
   });
 
-  it("メモ（と予定）が呼ぶ名前・パスと一致する", () => {
+  it("メモが呼ぶ名前・パスと一致する", () => {
     expect(src).toMatch(/^export const meta = \{\n {2}name: 'gymboard-security-audit',/);
     expect(memo).toContain('Workflow({ name: "gymboard-security-audit"');
     expect(memo).toContain(`Workflow({ scriptPath: "${PATH}"`);
@@ -56,6 +57,12 @@ describe("定期点検の台本", () => {
       "(f.severity === 'critical' || f.severity === 'high' || f.regression) ? [LENS_CODE, LENS_ATTACKER] : [LENS_CODE]",
     );
     expect(src).toContain("const ok = it.votes.filter((v) => v.verdict !== 'refuted')");
+  });
+
+  it("点検役・反証役の考える深さを high に固定している（2026-12-10: セッションの max を継いで終わらなかった）", () => {
+    const agentCalls = [...src.matchAll(/agent\((findPrompt|verifyPrompt)\(/g)].length;
+    expect(agentCalls).toBe(2);
+    expect([...src.matchAll(/effort: 'high'/g)].length).toBe(agentCalls);
   });
 
   it("記録の表がある（次の点検の since に使う）", () => {

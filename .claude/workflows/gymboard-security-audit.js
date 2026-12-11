@@ -1,7 +1,7 @@
 export const meta = {
   name: 'gymboard-security-audit',
-  description: 'GymBoard 全体（Edge Function・画面・DB）を7つに分けて点検し、指摘ごとに別のエージェントが反証する（定期点検）',
-  whenToUse: 'GymBoard の定期セキュリティ点検（月1回）。args に { since: "YYYY-MM-DD" }（前回の点検日）を渡すと、その後に変わった所を優先して読む。手順と記録は mem/ops/security-audit.md',
+  description: 'GymBoard 全体（Edge Function・画面・DB）を7つに分けて点検し、指摘ごとに別のエージェントが反証する',
+  whenToUse: 'GymBoard のセキュリティ点検。定期実行（月1回）は 2026-12-11 にやめた（宗本さん）。宗本さんに頼まれたときだけ回す。args に { since: "YYYY-MM-DD" }（前回の点検日）を渡すと、その後に変わった所を優先して読む。手順と記録は mem/ops/security-audit.md',
   phases: [
     { title: 'Find', detail: '7つの範囲を分担して点検（読むだけ）' },
     { title: 'Verify', detail: '指摘ごとに反証（high 以上は観点を変えて2体）' },
@@ -13,6 +13,8 @@ export const meta = {
 // - 直したはずの守りが外れている（回帰）なら挙げさせる
 // - 7つの範囲で、supabase/functions/ の全部・画面・DB を覆う
 // 🔴 このリポジトリは公開。秘密の値・ジムの ID・お客様の情報をここに書かないこと。
+// 🔴 点検役・反証役の考える深さは high に固定する（下の effort）。書かないとセッションの設定（max）を継ぎ、
+//    2026-12-10 の点検では点検役が1体で何時間も終わらず、途中の再起動で2回とも何も残らなかった（mem/ops/security-audit.md）。
 
 const SINCE = (args && typeof args.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.since)) ? args.since : null
 
@@ -173,7 +175,7 @@ if (SINCE) log(`前回の点検（${SINCE}）より後に変わった所を優�
 
 const results = await pipeline(
   SLICES,
-  (s) => agent(findPrompt(s), { label: `find:${s.key}`, phase: 'Find', schema: FINDINGS_SCHEMA }),
+  (s) => agent(findPrompt(s), { label: `find:${s.key}`, phase: 'Find', schema: FINDINGS_SCHEMA, effort: 'high' }),
   async (found, s) => {
     if (!found) {
       log(`${s.key}: 点検の結果が返らなかった`)
@@ -187,6 +189,7 @@ const results = await pipeline(
           label: `verify:${f.id}${lenses.length > 1 ? '#' + (i + 1) : ''}`,
           phase: 'Verify',
           schema: VERDICT_SCHEMA,
+          effort: 'high',
         })
       ))).filter(Boolean)
       return { finding: f, votes }

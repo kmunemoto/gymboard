@@ -75,19 +75,22 @@ const MemberInfoCard = ({
     if (phoneDraft.trim().length > 30) { toast.error(t("member.phoneTooLong")); return; }
     if (kanaDraft.trim().length > 100) { toast.error(t("member.kanaTooLong")); return; }
     setSaving(true);
-    // profiles 行が無いお客様がいる（招待だけして未ログイン等）。update だと
-    // 0行更新で「成功」して黙って消えるので upsert する。
-    // 2026-08-08 にオーナー14名の profiles 欠落を踏んだのと同じ穴。
-    const { error } = await supabase.from("profiles").upsert(
-      {
-        user_id: clientId,
+    // 🔴 upsert にしない（2026-12-13）。upsert は INSERT としても権限を見られ、profiles の INSERT は
+    //    本人だけだったので、店からの保存は行があっても全部断られていた（それまで本番で1件も保存できていなかった）。
+    //    スタッフに許されているのは UPDATE。古いアプリの upsert は、DB のポリシー
+    //    profiles_staff_upsert_existing（既にある行だけ通す）で通している（mem/features/member-lifecycle.md）。
+    // profiles 行が無いお客様は 0 行の更新で終わり、エラーにならない。返ってきた行の数で確かめて、
+    // 黙って「保存しました」にしない（2026-08-08 にオーナー14名の profiles 欠落を踏んだのと同じ穴）。
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({
         phone: phoneDraft.trim() || null,
         name_kana: kanaDraft.trim() || null,
-      },
-      { onConflict: "user_id" },
-    );
+      })
+      .eq("user_id", clientId)
+      .select("user_id");
     setSaving(false);
-    if (error) { toast.error(t("member.saveFailed")); return; }
+    if (error || !data || data.length === 0) { toast.error(t("member.saveFailed")); return; }
     toast.success(t("member.saved"));
     onChanged();
   };

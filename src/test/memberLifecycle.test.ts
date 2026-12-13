@@ -41,6 +41,8 @@ import {
 //    7. ダッシュボードに推計売上を復活させる                    → 赤
 //    8. useAllCustomerProfiles を .eq("status","active") に戻す → 赤
 //    9. MemberInfoCard の upsert を update に戻す               → 赤
+//       （2026-12-13 に逆にした: upsert は店からは RLS で断られていた。update ＋ 行の数の確認にして、
+//        upsert に戻すと赤。下の「連絡先の保存」と src/test/memberContactSave.test.tsx）
 //   10. 中国語（簡体）の翻訳を1つ落とす                        → 赤
 //   11. 休会者を離脱アラートから外すガードを消す                → 赤
 
@@ -363,11 +365,14 @@ describe("休会者が画面から消えない・不当に催促されない", (
   });
 });
 
-describe("profiles の行はトリガーが作ってくれない", () => {
-  it("🔴 連絡先の保存が upsert（update だと 0行更新で黙って消える）", () => {
-    const src = read(INFO_CARD);
-    expect(src).toMatch(/from\("profiles"\)\.upsert\(|from\("profiles"\)\s*\.upsert\(/);
-    expect(src).toMatch(/onConflict: "user_id"/);
+describe("連絡先の保存（profiles の行はトリガーが作ってくれない）", () => {
+  // 2026-08-08 は「update だと 0行更新で黙って消える」ので upsert にした。だが upsert は INSERT としても
+  // 権限を見られ、profiles の INSERT は本人だけなので、店からの保存は全部断られていた（2026-12-13 に発覚）。
+  it("🔴 update で保存し、返ってきた行の数で確かめる（upsert に戻さない）", () => {
+    const src = stripJsComments(read(INFO_CARD));
+    expect(src).not.toMatch(/\.upsert\(/);
+    expect(src).toMatch(/\.from\("profiles"\)\s*\.update\(\{[\s\S]*?\}\)\s*\.eq\("user_id", clientId\)\s*\.select\("user_id"\)/);
+    expect(src).toMatch(/data\.length === 0/);
   });
 });
 

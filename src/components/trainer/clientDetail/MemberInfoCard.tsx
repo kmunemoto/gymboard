@@ -18,9 +18,14 @@ import {
   MEMBER_STATUS_LABEL, isSuspended, isWithdrawn, suspensionLabel, validateSuspension,
   type MemberStatus,
 } from "@/lib/memberLifecycle";
+import { ageOn, parseMemberProfile, BIRTH_DATE_MIN } from "@/lib/memberProfileFields";
 
 /**
- * 顧客の基本情報（連絡先）と在籍状態（在籍 / 休会 / 退会）。
+ * 顧客の基本情報と在籍状態（在籍 / 休会 / 退会）。
+ *
+ * 基本情報は profiles の列: ふりがな・電話番号（2026-08-08）、
+ * 身長・生年月日（年齢は生年月日から出す）・住所・メールアドレス（2026-12-14・他のジムの要望）。
+ * メールアドレスは連絡用に店が書く欄（contact_email）で、ログインのメールアドレスとは別。
  *
  * ── なぜ2つを1枚にまとめるか ────────────────────────────────
  * どちらも「事務」で、トレーニングの記録とは触る頻度も担当者も違う。
@@ -36,6 +41,11 @@ interface MemberInfoCardProps {
   /** profiles の現在値。null は「まだ profiles 行が無い」ではなく「未入力」 */
   phone: string | null;
   nameKana: string | null;
+  /** 2026-12-14 に足した列。古い呼び出し元のために省略できる（省略＝未入力） */
+  heightCm?: number | null;
+  birthDate?: string | null;
+  address?: string | null;
+  contactEmail?: string | null;
   /** tenant_members の現在値 */
   status: string | null;
   suspendedFrom: string | null;
@@ -49,11 +59,17 @@ interface MemberInfoCardProps {
 }
 
 const MemberInfoCard = ({
-  clientId, phone, nameKana, status, suspendedFrom, suspendedUntil, onChanged, onWithdrawn, canManageStatus = true,
+  clientId, phone, nameKana, heightCm = null, birthDate = null, address = null, contactEmail = null,
+  status, suspendedFrom, suspendedUntil, onChanged, onWithdrawn, canManageStatus = true,
 }: MemberInfoCardProps) => {
   const { t } = useTranslation();
+  const heightText = heightCm != null ? String(heightCm) : "";
   const [phoneDraft, setPhoneDraft] = useState(phone ?? "");
   const [kanaDraft, setKanaDraft] = useState(nameKana ?? "");
+  const [emailDraft, setEmailDraft] = useState(contactEmail ?? "");
+  const [addressDraft, setAddressDraft] = useState(address ?? "");
+  const [birthDraft, setBirthDraft] = useState(birthDate ?? "");
+  const [heightDraft, setHeightDraft] = useState(heightText);
   const [saving, setSaving] = useState(false);
 
   const [suspendOpen, setSuspendOpen] = useState(false);
@@ -67,13 +83,26 @@ const MemberInfoCard = ({
   useEffect(() => {
     setPhoneDraft(phone ?? "");
     setKanaDraft(nameKana ?? "");
-  }, [clientId, phone, nameKana]);
+    setEmailDraft(contactEmail ?? "");
+    setAddressDraft(address ?? "");
+    setBirthDraft(birthDate ?? "");
+    setHeightDraft(heightText);
+  }, [clientId, phone, nameKana, contactEmail, address, birthDate, heightText]);
 
-  const dirty = phoneDraft !== (phone ?? "") || kanaDraft !== (nameKana ?? "");
+  const dirty =
+    phoneDraft !== (phone ?? "") || kanaDraft !== (nameKana ?? "") ||
+    emailDraft !== (contactEmail ?? "") || addressDraft !== (address ?? "") ||
+    birthDraft !== (birthDate ?? "") || heightDraft !== heightText;
+
+  const today = getJSTToday();
+  const age = ageOn(birthDraft || null, today);
 
   const saveContact = async () => {
-    if (phoneDraft.trim().length > 30) { toast.error(t("member.phoneTooLong")); return; }
-    if (kanaDraft.trim().length > 100) { toast.error(t("member.kanaTooLong")); return; }
+    const parsed = parseMemberProfile(
+      { kana: kanaDraft, phone: phoneDraft, email: emailDraft, address: addressDraft, birthDate: birthDraft, height: heightDraft },
+      getJSTToday(),
+    );
+    if ("errorKey" in parsed) { toast.error(t(parsed.errorKey)); return; }
     setSaving(true);
     // 🔴 upsert にしない（2026-12-13）。upsert は INSERT としても権限を見られ、profiles の INSERT は
     //    本人だけだったので、店からの保存は行があっても全部断られていた（それまで本番で1件も保存できていなかった）。
@@ -84,8 +113,12 @@ const MemberInfoCard = ({
     const { data, error } = await supabase
       .from("profiles")
       .update({
-        phone: phoneDraft.trim() || null,
-        name_kana: kanaDraft.trim() || null,
+        phone: parsed.values.phone,
+        name_kana: parsed.values.name_kana,
+        contact_email: parsed.values.contact_email,
+        address: parsed.values.address,
+        birth_date: parsed.values.birth_date,
+        height_cm: parsed.values.height_cm,
       })
       .eq("user_id", clientId)
       .select("user_id");
@@ -235,6 +268,69 @@ const MemberInfoCard = ({
                 className="h-11 text-sm"
               />
               <p className="text-[11px] text-muted-foreground mt-1">{t("member.phoneHelp")}</p>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground mb-1 block" htmlFor={`email-${clientId}`}>
+                {t("member.emailLabel")}
+              </label>
+              <Input
+                id={`email-${clientId}`}
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                autoCapitalize="none"
+                value={emailDraft}
+                onChange={(e) => setEmailDraft(e.target.value)}
+                placeholder={t("member.emailPlaceholder")}
+                className="h-11 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-muted-foreground mb-1 block" htmlFor={`address-${clientId}`}>
+                {t("member.addressLabel")}
+              </label>
+              <Input
+                id={`address-${clientId}`}
+                value={addressDraft}
+                onChange={(e) => setAddressDraft(e.target.value)}
+                placeholder={t("member.addressPlaceholder")}
+                className="h-11 text-sm"
+              />
+            </div>
+            {/* スマホでは縦に並べる（iOS の日付の欄は半分の幅だとはみ出すことがある） */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="min-w-0">
+                <label className="text-xs font-semibold text-muted-foreground mb-1 block" htmlFor={`birth-${clientId}`}>
+                  {t("member.birthDateLabel")}
+                </label>
+                <Input
+                  id={`birth-${clientId}`}
+                  type="date"
+                  min={BIRTH_DATE_MIN}
+                  max={today}
+                  value={birthDraft}
+                  onChange={(e) => setBirthDraft(e.target.value)}
+                  className="h-11 text-sm"
+                />
+                {age != null && (
+                  <p className="text-[11px] text-muted-foreground mt-1">{t("member.ageValue", { age })}</p>
+                )}
+              </div>
+              <div className="min-w-0">
+                <label className="text-xs font-semibold text-muted-foreground mb-1 block" htmlFor={`height-${clientId}`}>
+                  {t("member.heightLabel")}
+                </label>
+                <Input
+                  id={`height-${clientId}`}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  value={heightDraft}
+                  onChange={(e) => setHeightDraft(e.target.value)}
+                  placeholder={t("member.heightPlaceholder")}
+                  className="h-11 text-sm"
+                />
+              </div>
             </div>
             <Button onClick={saveContact} disabled={!dirty || saving} className="w-full h-11 gap-1.5">
               <Save className="w-4 h-4" />

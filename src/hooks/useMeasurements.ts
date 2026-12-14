@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import i18n from "@/lib/i18n";
+import { measurementColumns, type MeasurementValues } from "@/lib/measurementInput";
 
 export interface Measurement {
   id: string;
@@ -9,6 +10,9 @@ export interface Measurement {
   measured_date: string;
   weight: number | null;
   body_fat: number | null;
+  /** 筋肉量（kg）・基礎代謝（kcal）。2026-12-14 に足した（それより前の行は null） */
+  muscle_mass?: number | null;
+  basal_metabolism?: number | null;
 }
 
 export function useMeasurements(userId: string | undefined) {
@@ -31,9 +35,11 @@ export function useMeasurements(userId: string | undefined) {
   }, [fetchMeasurements]);
 
   const saveMeasurement = useCallback(
-    async (date: string, weight: number | null, bodyFat: number | null) => {
+    async (date: string, values: MeasurementValues) => {
       if (!userId) return false;
-      if (weight == null && bodyFat == null) {
+      // 入力があった値だけを送る（空欄で同じ日の他の値を消さない。src/lib/measurementInput.ts）
+      const cols = measurementColumns(values);
+      if (Object.keys(cols).length === 0) {
         toast.error(i18n.t("hooks.enterWeightOrFat"));
         return false;
       }
@@ -45,7 +51,7 @@ export function useMeasurements(userId: string | undefined) {
       if (existing) {
         const { error } = await supabase
           .from("user_measurements")
-          .update({ weight, body_fat: bodyFat })
+          .update(cols)
           .eq("id", existing.id);
         if (error) {
           toast.error(i18n.t("hooks.updateFailed"));
@@ -56,7 +62,7 @@ export function useMeasurements(userId: string | undefined) {
         const tenantId = await fetchMyTenantId();
         const { error } = await supabase
           .from("user_measurements")
-          .insert(withTenant({ user_id: userId, measured_date: date, weight, body_fat: bodyFat }, tenantId) as any);
+          .insert(withTenant({ user_id: userId, measured_date: date, ...cols }, tenantId) as any);
         if (error) {
           toast.error(i18n.t("hooks.saveFailed"));
           return false;

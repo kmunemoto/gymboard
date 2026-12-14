@@ -76,6 +76,11 @@ interface CustomerRow {
   display_name: string | null;
   name_kana: string | null;
   phone: string | null;
+  /** 2026-12-14 に足した会員情報（src/lib/memberProfileFields.ts） */
+  contact_email: string | null;
+  address: string | null;
+  birth_date: string | null;
+  height_cm: number | null;
   plan: string | null;
   cycle_start_date: string | null;
   created_at: string;
@@ -94,6 +99,10 @@ const customerColumns: CsvColumn<CustomerRow>[] = [
   { header: "名前", value: (r) => r.display_name },
   { header: "ふりがな", value: (r) => r.name_kana },
   { header: "電話番号", value: (r) => r.phone },
+  { header: "メールアドレス", value: (r) => r.contact_email },
+  { header: "住所", value: (r) => r.address },
+  { header: "生年月日", value: (r) => r.birth_date },
+  { header: "身長(cm)", value: (r) => r.height_cm },
   { header: "プラン", value: (r) => r.plan },
   { header: "在籍状態", value: (r) => r.member?.status },
   { header: "利用期間の起算日", value: (r) => jstDate(r.cycle_start_date) },
@@ -124,7 +133,7 @@ const fetchCustomers = async (tenantId: string): Promise<CustomerRow[]> => {
   if (members.length === 0) return [];
 
   const profiles = await fetchProfilesByUserIds<CustomerRow>(
-    "user_id, display_name, name_kana, phone, plan, cycle_start_date, created_at",
+    "user_id, display_name, name_kana, phone, contact_email, address, birth_date, height_cm, plan, cycle_start_date, created_at",
     members.map((m) => m.user_id),
   );
 
@@ -133,7 +142,8 @@ const fetchCustomers = async (tenantId: string): Promise<CustomerRow[]> => {
   return members.map((m) => ({
     ...(byUser.get(m.user_id) ?? {
       user_id: m.user_id, display_name: null, name_kana: null,
-      phone: null, plan: null, cycle_start_date: null, created_at: m.joined_at ?? "",
+      phone: null, contact_email: null, address: null, birth_date: null, height_cm: null,
+      plan: null, cycle_start_date: null, created_at: m.joined_at ?? "",
     }),
     member: m,
   }));
@@ -257,6 +267,9 @@ interface MeasurementRow {
   measured_date: string;
   weight: number | null;
   body_fat: number | null;
+  /** 2026-12-14 に足した（src/lib/measurementInput.ts） */
+  muscle_mass: number | null;
+  basal_metabolism: number | null;
 }
 
 const measurementColumns = (nameOf: (id: string | null) => string): CsvColumn<MeasurementRow>[] => [
@@ -265,13 +278,15 @@ const measurementColumns = (nameOf: (id: string | null) => string): CsvColumn<Me
   { header: "顧客ID", value: (r) => r.user_id },
   { header: "体重(kg)", value: (r) => r.weight },
   { header: "体脂肪率(%)", value: (r) => r.body_fat },
+  { header: "筋肉量(kg)", value: (r) => r.muscle_mass },
+  { header: "基礎代謝(kcal)", value: (r) => r.basal_metabolism },
 ];
 
 const fetchMeasurements = (tenantId: string) =>
   fetchAll<MeasurementRow>((from, to) =>
     supabase
       .from("user_measurements")
-      .select("id, user_id, measured_date, weight, body_fat")
+      .select("id, user_id, measured_date, weight, body_fat, muscle_mass, basal_metabolism")
       .eq("tenant_id", tenantId)
       .order("measured_date", { ascending: false })
       .order("id", { ascending: false })

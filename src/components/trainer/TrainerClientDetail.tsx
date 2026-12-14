@@ -30,6 +30,7 @@ import { useTenant } from "@/hooks/useTenant";
 import PlanUsageCard from "@/components/customer/PlanUsageCard";
 import { fetchMyTenantId } from "@/lib/tenantHelper";
 import { useMeasurements } from "@/hooks/useMeasurements";
+import { parseMeasurementInput } from "@/lib/measurementInput";
 import { useMessages } from "@/hooks/useMessages";
 import { useStaffDirectory } from "@/hooks/useStaffDirectory";
 import { Switch } from "@/components/ui/switch";
@@ -98,6 +99,9 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
   const [clientPlan, setClientPlan] = useState<string>('');
   const [bodyWeight, setBodyWeight] = useState("");
   const [bodyFat, setBodyFat] = useState("");
+  // 筋肉量（kg）・基礎代謝（kcal）。2026-12-14 に他のジムの要望で足した（src/lib/measurementInput.ts）
+  const [muscleMass, setMuscleMass] = useState("");
+  const [basalMetabolism, setBasalMetabolism] = useState("");
   const [savingMeasurement, setSavingMeasurement] = useState(false);
   const [measurementDate, setMeasurementDate] = useState<Date>(getJSTNow());
   const { measurements, chartData: measurementChartData, saveMeasurement, deleteMeasurement, latest: latestMeasurement, loading: loadingMeasurements } = useMeasurements(clientId);
@@ -1071,6 +1075,10 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
             clientId={clientId}
             phone={profile?.phone ?? null}
             nameKana={profile?.name_kana ?? null}
+            heightCm={profile?.height_cm ?? null}
+            birthDate={profile?.birth_date ?? null}
+            address={profile?.address ?? null}
+            contactEmail={profile?.contact_email ?? null}
             status={membership.status}
             suspendedFrom={membership.suspended_from}
             suspendedUntil={membership.suspended_until}
@@ -1184,17 +1192,28 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
                     <label className="text-xs font-semibold text-muted-foreground mb-1 block">{t("clientDetail.bodyFatPct")}</label>
                     <Input type="number" step="0.1" placeholder={latestMeasurement?.body_fat?.toString() || "18.0"} value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} className="h-11" />
                   </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground mb-1 block">{t("clientDetail.muscleMassKg")}</label>
+                    <Input type="number" inputMode="decimal" step="0.1" placeholder={latestMeasurement?.muscle_mass?.toString() || "30.0"} value={muscleMass} onChange={(e) => setMuscleMass(e.target.value)} className="h-11" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground mb-1 block">{t("clientDetail.basalMetabolismKcal")}</label>
+                    <Input type="number" inputMode="numeric" step="1" placeholder={latestMeasurement?.basal_metabolism?.toString() || "1500"} value={basalMetabolism} onChange={(e) => setBasalMetabolism(e.target.value)} className="h-11" />
+                  </div>
                 </div>
                 <Button
                   className="w-full"
-                  disabled={savingMeasurement || (!bodyWeight && !bodyFat)}
+                  disabled={savingMeasurement || (!bodyWeight && !bodyFat && !muscleMass && !basalMetabolism)}
                   onClick={async () => {
+                    const parsed = parseMeasurementInput({ weight: bodyWeight, bodyFat, muscleMass, basalMetabolism });
+                    if ("errorKey" in parsed) { toast.error(t(parsed.errorKey)); return; }
                     setSavingMeasurement(true);
                     const dateStr = format(measurementDate, "yyyy-MM-dd");
-                    const w = bodyWeight ? parseFloat(bodyWeight) : null;
-                    const f = bodyFat ? parseFloat(bodyFat) : null;
-                    const ok = await saveMeasurement(dateStr, w, f);
-                    if (ok) { setBodyWeight(""); setBodyFat(""); setMeasurementDate(getJSTNow()); }
+                    const ok = await saveMeasurement(dateStr, parsed.values);
+                    if (ok) {
+                      setBodyWeight(""); setBodyFat(""); setMuscleMass(""); setBasalMetabolism("");
+                      setMeasurementDate(getJSTNow());
+                    }
                     setSavingMeasurement(false);
                   }}
                 >
@@ -1223,9 +1242,11 @@ const TrainerClientDetail = ({ clientId, onBack }: TrainerClientDetailProps) => 
                             <span className="text-sm font-medium whitespace-nowrap">
                               {format(d, "M/d (E)", { locale: ja })}
                             </span>
-                            <div className="flex gap-3 text-xs text-muted-foreground">
+                            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                               {m.weight != null && <span>{m.weight} kg</span>}
                               {m.body_fat != null && <span>{m.body_fat}%</span>}
+                              {m.muscle_mass != null && <span>{t("clientDetail.muscleMassValue", { value: m.muscle_mass })}</span>}
+                              {m.basal_metabolism != null && <span>{t("clientDetail.basalMetabolismValue", { value: m.basal_metabolism })}</span>}
                             </div>
                           </div>
                           <Button

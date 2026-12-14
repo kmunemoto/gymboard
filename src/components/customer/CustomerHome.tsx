@@ -449,7 +449,7 @@ const CustomerHome = ({ onNavigate }: { onNavigate?: (tab: CustomerTab) => void 
                 const dateStr = format(measurementDate, "yyyy-MM-dd");
                 const w = inputWeight ? parseFloat(inputWeight) : null;
                 const f = inputBodyFat ? parseFloat(inputBodyFat) : null;
-                const ok = await saveMeasurement(dateStr, w, f);
+                const ok = await saveMeasurement(dateStr, { weight: w, bodyFat: f });
                 if (ok) { setInputWeight(""); setInputBodyFat(""); setMeasurementDate(getJSTNow()); }
                 setSavingMeasurement(false);
               }}

@@ -15,6 +15,13 @@
       "when": 1797167858641,
       "tag": "0001_profiles_staff_upsert_existing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797228268537,
+      "tag": "0002_add_measurement_and_member_optional_fields",
+      "breakpoints": true
     }
   ]
 }

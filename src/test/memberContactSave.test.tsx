@@ -81,10 +81,72 @@ describe("カルテの連絡先の保存", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(h.toastError).not.toHaveBeenCalled();
     expect(h.calls).toEqual([
-      { table: "profiles", op: "update", args: [{ phone: "090-1234-5678", name_kana: "やまだ たろう" }] },
+      {
+        table: "profiles", op: "update",
+        args: [{
+          phone: "090-1234-5678", name_kana: "やまだ たろう",
+          contact_email: null, address: null, birth_date: null, height_cm: null,
+        }],
+      },
       { table: "profiles", op: "eq", args: ["user_id", "c1"] },
       { table: "profiles", op: "select", args: ["user_id"] },
     ]);
+  });
+
+  it("身長・生年月日・住所・メールアドレスも同じ UPDATE で保存する（2026-12-14）", async () => {
+    const onChanged = vi.fn();
+    render(<MemberInfoCard {...base} onChanged={onChanged} />);
+    fireEvent.change(screen.getByLabelText(i18n.t("member.emailLabel")), { target: { value: " taro@example.com " } });
+    fireEvent.change(screen.getByLabelText(i18n.t("member.addressLabel")), { target: { value: "京都府京都市中京区" } });
+    fireEvent.change(screen.getByLabelText(i18n.t("member.birthDateLabel")), { target: { value: "1990-04-01" } });
+    fireEvent.change(screen.getByLabelText(i18n.t("member.heightLabel")), { target: { value: "170.5" } });
+    fireEvent.click(screen.getByText(i18n.t("member.saveContact")));
+
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith(i18n.t("member.saved")));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(h.calls[0]).toEqual({
+      table: "profiles", op: "update",
+      args: [{
+        phone: null, name_kana: null, contact_email: "taro@example.com",
+        address: "京都府京都市中京区", birth_date: "1990-04-01", height_cm: 170.5,
+      }],
+    });
+  });
+
+  it.each([
+    ["member.emailLabel", "taro@", "member.emailInvalid"],
+    ["member.heightLabel", "300", "member.heightInvalid"],
+    ["member.birthDateLabel", "2999-01-01", "member.birthDateInvalid"],
+  ])("%s が正しくないときは送らず、理由を出す", (label, value, errorKey) => {
+    render(<MemberInfoCard {...base} onChanged={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(i18n.t(label)), { target: { value } });
+    fireEvent.click(screen.getByText(i18n.t("member.saveContact")));
+
+    expect(h.toastError).toHaveBeenCalledWith(i18n.t(errorKey));
+    expect(h.calls).toEqual([]);
+  });
+
+  it("今の値を欄に出し、生年月日から年齢を出す", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T03:00:00Z"));
+    try {
+      render(
+        <MemberInfoCard
+          {...base}
+          heightCm={170.5} birthDate="1990-04-01" address="京都府京都市中京区" contactEmail="taro@example.com"
+          onChanged={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText(i18n.t("member.heightLabel"))).toHaveValue(170.5);
+      expect(screen.getByLabelText(i18n.t("member.birthDateLabel"))).toHaveValue("1990-04-01");
+      expect(screen.getByLabelText(i18n.t("member.addressLabel"))).toHaveValue("京都府京都市中京区");
+      expect(screen.getByLabelText(i18n.t("member.emailLabel"))).toHaveValue("taro@example.com");
+      expect(screen.getByText(i18n.t("member.ageValue", { age: 36 }))).toBeInTheDocument();
+      // 変えていなければ保存ボタンは押せない
+      expect(screen.getByText(i18n.t("member.saveContact")).closest("button")).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("🔴 0行の更新（profiles の行が無い・権限で見えない）は「保存しました」にしない", async () => {
@@ -114,7 +176,10 @@ describe("カルテの連絡先の保存", () => {
     fill("   ", "");
 
     await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
-    expect(h.calls[0]).toEqual({ table: "profiles", op: "update", args: [{ phone: null, name_kana: null }] });
+    expect(h.calls[0]).toEqual({
+      table: "profiles", op: "update",
+      args: [{ phone: null, name_kana: null, contact_email: null, address: null, birth_date: null, height_cm: null }],
+    });
   });
 
   it("長すぎる入力は送らない", () => {

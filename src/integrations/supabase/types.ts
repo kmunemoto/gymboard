@@ -1820,16 +1820,20 @@ export type Database = {
       }
       profiles: {
         Row: {
+          address: string | null
           avatar_url: string | null
           best_streak: number
+          birth_date: string | null
           calendar_token: string
           claimed_at: string | null
+          contact_email: string | null
           created_at: string
           cycle_start_date: string | null
           cycle_start_pinned: boolean
           display_name: string | null
           gender: string | null
           grace_enabled: boolean | null
+          height_cm: number | null
           id: string
           imported_at: string | null
           invited_at: string | null
@@ -1852,16 +1856,20 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          address?: string | null
           avatar_url?: string | null
           best_streak?: number
+          birth_date?: string | null
           calendar_token?: string
           claimed_at?: string | null
+          contact_email?: string | null
           created_at?: string
           cycle_start_date?: string | null
           cycle_start_pinned?: boolean
           display_name?: string | null
           gender?: string | null
           grace_enabled?: boolean | null
+          height_cm?: number | null
           id?: string
           imported_at?: string | null
           invited_at?: string | null
@@ -1883,16 +1891,20 @@ export type Database = {
           user_id: string
         }
         Update: {
+          address?: string | null
           avatar_url?: string | null
           best_streak?: number
+          birth_date?: string | null
           calendar_token?: string
           claimed_at?: string | null
+          contact_email?: string | null
           created_at?: string
           cycle_start_date?: string | null
           cycle_start_pinned?: boolean
           display_name?: string | null
           gender?: string | null
           grace_enabled?: boolean | null
+          height_cm?: number | null
           id?: string
           imported_at?: string | null
           invited_at?: string | null
@@ -2747,10 +2759,12 @@ export type Database = {
       }
       user_measurements: {
         Row: {
+          basal_metabolism: number | null
           body_fat: number | null
           created_at: string
           id: string
           measured_date: string
+          muscle_mass: number | null
           tenant_id: string | null
           updated_at: string
           user_id: string
@@ -2758,20 +2772,24 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          basal_metabolism?: number | null
           body_fat?: number | null
           created_at?: string
           id?: string
           measured_date?: string
+          muscle_mass?: number | null
           tenant_id?: string | null
           updated_at?: string
           user_id: string
           weight?: number | null
         }
         Update: {
+          basal_metabolism?: number | null
           body_fat?: number | null
           created_at?: string
           id?: string
           measured_date?: string
+          muscle_mass?: number | null
           tenant_id?: string | null
           updated_at?: string
           user_id?: string

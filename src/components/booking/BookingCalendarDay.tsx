@@ -13,14 +13,18 @@ import type { DayRemainingBadge } from "@/lib/dayRemainingSlots";
  * | 状態 | 日付の下 |
  * |---|---|
  * | 空きあり（`FEW_REMAINING_SLOTS` より多い） | 「残N」を緑・太字に |
- * | 残りわずか（`FEW_REMAINING_SLOTS` 以下。最後の1枠も） | 「残N」を黄・太字に |
+ * | 残りわずか（`FEW_REMAINING_SLOTS` 以下。残2） | 「残N」を黄・太字に |
+ * | 最後の1枠（`LAST_REMAINING_SLOT`。残1） | 「残1」を赤・太字に（2026-10-11 の宗本さんの意図。下） |
  * | 満枠（押せない） | 「満」（灰色） |
  * | 定休日・受付終了・範囲外・当日で締切後 | 何も出さない |
  *
- * 🔴 赤は使わない（2026-12-25・宗本さん「これ見たら、お客様やる気失せるかな」）。
+ * 🔴 目立たせるのは空いている日（2026-12-25・宗本さん「これ見たら、お客様やる気失せるかな」）。
  *    以前は空きの多い日が薄い灰色で、目立つのは赤い「残1」・オレンジの「残2」だった。
  *    空いている日ほど選べない日のように見え、カレンダー全体が「取りにくいジム」に見えていた
- *    （1日の上限が5件の店では、3件入るとオレンジ・4件で赤になる）。目立たせるのは空いている日。
+ *    （1日の上限が5件の店では、3件入るとオレンジ・4件で赤になる）。
+ * 🔴 残1 の赤は残す。12/25 に一度、残1・残2 をまとめて黄にしたが、宗本さんの「戻して」で赤に戻した。
+ *    「最後の1枠」と「残り2枠」が同じ見た目では「今取らないと埋まる」が伝わらない（2026-10-11 の意図）。
+ *    空いている日が緑で目立つので、赤が数日あっても画面全体が警告の色にはならない。
  *
  * 選んでいる日・今日のマスは背景に色が付くので、文字はその上で読める色（背景と同じ系統の
  * 前景色）にする。目立つ色のままだと色の上に色が乗って読めない。
@@ -47,11 +51,13 @@ const BookingCalendarDay = ({ date, ownUpcoming, ownPast, badge, onColoredCell }
         : null;
   const tone = !badge || onColoredCell
     ? "opacity-90"
-    : badge.kind === "remaining" && badge.few
-      ? "text-warning font-bold"
-      : badge.kind === "remaining"
-        ? "text-success font-bold"
-        : "text-muted-foreground";
+    : badge.kind === "remaining" && badge.last
+      ? "text-destructive font-bold"
+      : badge.kind === "remaining" && badge.few
+        ? "text-warning font-bold"
+        : badge.kind === "remaining"
+          ? "text-success font-bold"
+          : "text-muted-foreground";
   return (
     <div className="relative flex flex-col items-center">
       <span className="relative z-[1]">{date.getDate()}</span>

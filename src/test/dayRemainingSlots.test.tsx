@@ -176,7 +176,9 @@ describe("カレンダーの1日ぶん", () => {
   afterEach(cleanup);
   const day = new Date(2026, 9, 15);
 
-  it("「残N」を出す。残2 はオレンジ・太字、最後の1枠（残1）は赤・太字、余裕のある日は控えめな色", () => {
+  // 2026-12-25 に色を逆にした（宗本さん「これ見たら、お客様やる気失せるかな」）。
+  // 以前は 残1=赤・残2=オレンジ・残3以上=薄い灰色で、空いている日ほど選べない日に見えていた。
+  it("「残N」を出す。空きの多い日（残3以上）は緑・太字、残りわずか（残1・残2）は黄・太字。赤は使わない", () => {
     const cls = (count: number, few: boolean, last: boolean) => {
       const { unmount } = render(<BookingCalendarDay date={day} ownUpcoming={false} ownPast={false} onColoredCell={false}
         badge={{ kind: "remaining", count, few, last }} />);
@@ -189,25 +191,27 @@ describe("カレンダーの1日ぶん", () => {
     const plenty = cls(3, false, false);
     const two = cls(2, true, false);
     const one = cls(1, true, true);
-    expect(plenty).toContain("text-muted-foreground");
-    expect(two).toContain("text-warning");
-    expect(two).toContain("font-bold");
-    expect(one).toContain("text-destructive");
-    expect(one).toContain("font-bold");
-    // 残1 が残2 と同じ色になっていない（これが今回の要望）
-    expect(one).not.toContain("text-warning");
-    expect(two).not.toContain("text-destructive");
+    expect(plenty).toContain("text-success");
+    expect(plenty).toContain("font-bold");
+    expect(plenty).not.toContain("text-muted-foreground");
+    for (const few of [two, one]) {
+      expect(few).toContain("text-warning");
+      expect(few).toContain("font-bold");
+    }
+    for (const c of [plenty, two, one]) expect(c).not.toContain("text-destructive");
   });
 
   it("選択中・今日のマス（背景に色）では目立つ色にしない（色の上に色で読めなくなる）", () => {
     for (const badge of [
       { kind: "remaining", count: 1, few: true, last: true },
       { kind: "remaining", count: 2, few: true, last: false },
+      { kind: "remaining", count: 4, few: false, last: false },
     ] as const) {
       const { unmount } = render(<BookingCalendarDay date={day} ownUpcoming={false} ownPast={false} onColoredCell badge={badge} />);
       const c = screen.getByTestId("day-remaining").className;
       expect(c).not.toContain("text-warning");
       expect(c).not.toContain("text-destructive");
+      expect(c).not.toContain("text-success");
       unmount();
     }
   });

@@ -319,6 +319,7 @@ const CustomerHome = ({ onNavigate }: { onNavigate?: (tab: CustomerTab) => void 
         cycleStartPinned={profile?.cycle_start_pinned}
         graceEnabled={profile?.grace_enabled}
         showUsagePeriod={profile?.show_usage_period}
+        forwardOnFinalDay
       />
 
       {/* 2.6 3ヶ月目標（棚卸し目標）: 設定しているお客様にのみ表示 */}

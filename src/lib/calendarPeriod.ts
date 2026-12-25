@@ -1,6 +1,6 @@
 import { addDays, format, parseISO, startOfDay } from "date-fns";
 import { getCycleWindow, resolveEffectiveCycle, type CycleWindow } from "./courseProgress";
-import { computePlanUsage, type PlanUsageBooking, type PlanUsageInput } from "./planUsage";
+import { computePlanUsage, isFinalDayOfPeriod, type PlanUsageBooking, type PlanUsageInput } from "./planUsage";
 import { getJSTNow, toJSTDate } from "./timezone";
 
 /**
@@ -31,6 +31,11 @@ export interface CalendarPeriodView {
   pending: boolean;
   /** 今回の残り回数（カードと同じ）。回数の上限が無いプランは null */
   remaining: number | null;
+  /**
+   * 今日が今回の期間の最終日（2026-12-25）。説明は「あと3回予約できます」ではなく「（本日まで）」と
+   * 次の期間にする（カードの forwardOnFinalDay と同じ。isFinalDayOfPeriod）。
+   */
+  finalDay?: boolean;
 }
 
 /** 日を選んだときの一言 */
@@ -111,7 +116,7 @@ export function calendarPeriods(
   const currentBand = current && next && next.start < current.end && next.start > current.start
     ? { start: current.start, end: next.start }
     : current;
-  return { current, currentBand, next, pending: current === null, remaining: usage.remaining };
+  return { current, currentBand, next, pending: current === null, remaining: usage.remaining, finalDay: isFinalDayOfPeriod(usage) };
 }
 
 /** 「この日に予約したら」の一言。dateKey は yyyy-MM-dd。出さないときは null */

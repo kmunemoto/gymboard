@@ -49,7 +49,8 @@ import { isBlockedStart, isBlockedWindowError } from "@/lib/bookingBlockedWindow
 import { useBookingClosedDays } from "@/hooks/useBookingClosedDays";
 import { closedDayReason, isDayHardClosed, isDayViewOnly, isDayClosedError } from "@/lib/bookingClosedDays";
 import { dayUnselectableReason, isDayUnselectable } from "@/lib/bookingCalendarDay";
-import { countRemainingSlots, dayRemainingBadge, remainingCountLength } from "@/lib/dayRemainingSlots";
+import { countRemainingSlots, dayRemainingBadge, earliestOpenDays, remainingCountLength } from "@/lib/dayRemainingSlots";
+import EarliestOpenDays from "@/components/booking/EarliestOpenDays";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useDailyLimitLeft } from "@/hooks/useDailyLimitLeft";
 import { bookingDayContent, RemainingSlotsLegend, TALL_CALENDAR_CLASS } from "@/components/booking/BookingCalendarDay";
@@ -180,6 +181,7 @@ const CustomerBooking = ({ onOpenChat }: { onOpenChat?: () => void }) => {
   const [missingAnswerIds, setMissingAnswerIds] = useState<string[]>([]);
 
   const [selectedDate, setSelectedDate] = useState<Date | undefined>();
+  const [calMonth, setCalMonth] = useState<Date | undefined>(); // 開いている月（「いちばん早い空き」を押したら、その日の月にする）
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   // 担当スタッフの指名。null＝指名なし（誰でもよい）。既定は指名なし。
   // 🔴 予約メニューを使っている店では、担当はメニューで決まる（担当のいるメニュー＝その担当を指名したのと同じ）
@@ -895,6 +897,30 @@ const CustomerBooking = ({ onOpenChat }: { onOpenChat?: () => void }) => {
 
   const planLabel = (type: string) => planLabelMap[type] || type;
 
+  // 日を選ぶ（カレンダーのタップと「いちばん早い空き」の両方から）
+  const selectDay = (d: Date | undefined) => {
+    if (d) {
+      const key = format(d, "yyyy-MM-dd");
+      const existing = myBookings.filter(
+        (b) => b.date === key && b.status !== "キャンセル済み" && b.status !== SAME_DAY_FORFEIT_STATUS
+      );
+      if (existing.length > 0) {
+        toast.info(t("booking.alreadyBookedThisDay", { times: existing.map((b) => `${b.startTime}〜${b.endTime}`).join("、") }));
+      }
+      // 定期予約の回数が、新しく選んだ日の予約可能期間（店の設定。
+      // 未設定なら従来どおり1ヶ月先まで）に収まらなくなった場合は、
+      // 選べる上限まで自動的に絞り込む。
+      const cap = maxRepeatWeeksFor(d, maxBookableDate);
+      if (repeatWeeks > cap) setRepeatWeeks(cap);
+    }
+    setSelectedDate(d);
+    setSelectedSlot(null);
+    if (d) {
+      setTimeout(() => {
+        document.getElementById("time-slots-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
+  };
 
   return (
     <>
@@ -931,8 +957,8 @@ const CustomerBooking = ({ onOpenChat }: { onOpenChat?: () => void }) => {
           cycleStartPinned={profile?.cycle_start_pinned}
           graceEnabled={profile?.grace_enabled}
           showUsagePeriod={profile?.show_usage_period}
+          forwardOnFinalDay
         />
-
 
         <Button
           type="button"
@@ -1099,38 +1125,21 @@ const CustomerBooking = ({ onOpenChat }: { onOpenChat?: () => void }) => {
                 onPickStaff={(id) => pickStaff(id, null)}
               />
             )}
+            {/* いちばん早い空き（残り枠を出している店だけ。自分の予約がある日・回数の上限で取れない日は飛ばす） */}
+            {showRemaining && !rescheduleTarget && (
+              <EarliestOpenDays
+                days={earliestOpenDays(getJSTToday(), maxBookableKey, remainingBadgeFor, (k) => hasOwnBookingOn(k) || isPlanLimitReachedOn(k))}
+                onPick={(key) => { const d = new Date(`${key}T00:00:00`); setCalMonth(d); selectDay(d); }} />
+            )}
 
             <Card>
               <CardContent className="p-3 flex justify-center">
                 <Calendar
                   mode="single"
                   selected={selectedDate}
-                  onSelect={(d) => {
-                    if (d) {
-                      const key = format(d, "yyyy-MM-dd");
-                      const existing = myBookings.filter(
-                        (b) => b.date === key && b.status !== "キャンセル済み" && b.status !== SAME_DAY_FORFEIT_STATUS
-                      );
-                      if (existing.length > 0) {
-                        const times = existing
-                          .map((b) => `${b.startTime}〜${b.endTime}`)
-                          .join("、");
-                        toast.info(t("booking.alreadyBookedThisDay", { times }));
-                      }
-                      // 定期予約の回数が、新しく選んだ日の予約可能期間（店の設定。
-                      // 未設定なら従来どおり1ヶ月先まで）に収まらなくなった場合は、
-                      // 選べる上限まで自動的に絞り込む。
-                      const cap = maxRepeatWeeksFor(d, maxBookableDate);
-                      if (repeatWeeks > cap) setRepeatWeeks(cap);
-                    }
-                    setSelectedDate(d);
-                    setSelectedSlot(null);
-                    if (d) {
-                      setTimeout(() => {
-                        document.getElementById("time-slots-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      }, 100);
-                    }
-                  }}
+                  onSelect={selectDay}
+                  month={calMonth}
+                  onMonthChange={setCalMonth}
                   locale={ja}
                   fromDate={startOfDay(getJSTNow())}
                   toDate={maxBookableDate}

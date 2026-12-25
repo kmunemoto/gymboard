@@ -4,9 +4,12 @@ import { ja } from "date-fns/locale";
 import { CreditCard, Clock, CalendarCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import PlanUsageBadge from "./PlanUsageBadge";
-import { computePlanUsage, PLAN_USAGE_EXCLUDED_PLAN_NAMES, resolvePlanUsageInput, type PlanUsageBooking } from "@/lib/planUsage";
+import { computePlanUsage, isFinalDayOfPeriod, PLAN_USAGE_EXCLUDED_PLAN_NAMES, resolvePlanUsageInput, type PlanUsageBooking } from "@/lib/planUsage";
+import { calendarPeriods } from "@/lib/calendarPeriod";
 import type { TenantPlan } from "@/hooks/useTenant";
 import { getJSTNow } from "@/lib/timezone";
+
+const md = (d: Date) => format(d, "M/d", { locale: ja });
 
 // GymBoard 共通: お客様のプラン消化状況カード。
 // 予約画面・ホーム・トレーナーのお客様詳細など、どこからでも同じ見た目で差し込める。
@@ -27,10 +30,16 @@ interface PlanUsageCardProps {
    * 残り回数・進捗バーは「期間」ではなく「回数」の情報なので、この設定に関わらず表示する。
    */
   showUsagePeriod?: boolean | null;
+  /**
+   * お客様の画面（予約・ホーム）だけ true。利用期間の最終日に、「残り0日」「予約済み 1/4」と
+   * 残り回数のバッジを出さず、「今回の利用期間は本日までです」と次の期間の案内に切り替える（2026-12-25）。
+   * トレーナーのお客様詳細では今まで通り（使い残しを把握するための数字なので消さない）。
+   */
+  forwardOnFinalDay?: boolean;
   className?: string;
 }
 
-const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleStartPinned, graceEnabled, showUsagePeriod, className }: PlanUsageCardProps) => {
+const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleStartPinned, graceEnabled, showUsagePeriod, forwardOnFinalDay, className }: PlanUsageCardProps) => {
   const { t } = useTranslation();
 
   // 予約種別ではないもの（体験・未設定）はカードを出さない
@@ -41,16 +50,23 @@ const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleS
   // 猶予OFFのお客様には猶予を適用しない（期限どおり厳格に扱う）
   if (graceEnabled === false) input.graceDays = 0;
 
-  const usage = computePlanUsage(input, bookings, getJSTNow());
+  const now = getJSTNow();
+  const usage = computePlanUsage(input, bookings, now);
   if (usage.isUnconfigured) return null;
 
   // 期間非表示のお客様には、期限切れ・期限間近の警告色（枠線・アイコン）も出さない
   // （文言だけ隠して赤枠だけ残ると、かえって不安を煽ってしまうため）。
   const periodVisible = showUsagePeriod !== false;
   const daysLeft = usage.daysLeft;
+  // 最終日は次の期間の話に切り替える（お客様の画面だけ。forwardOnFinalDay の説明）。
+  // 次の期間は、カレンダーの帯・説明と同じ計算（calendarPeriods）から出す。決まっていなければ
+  // 「次回のご予約日から」（起算日を固定していないお客様は、次の1回目の日から期間が始まる）。
+  // 猶予（期限後も前回分として数える日）はお客様に案内しない（店から勧めるものではない。calendarPeriod.ts）。
+  const finalDayForward = forwardOnFinalDay === true && periodVisible && isFinalDayOfPeriod(usage);
+  const nextPeriod = finalDayForward ? calendarPeriods(input, bookings, now)?.next ?? null : null;
   // 期限未確定（1回目の予約待ち）・回数消化済みの間は期限切れ・期限間近の警告を出さない
   const isExpired = periodVisible && usage.isExpired && !usage.periodPending && !usage.consumed;
-  const isExpiringSoon = periodVisible && !usage.periodPending && !usage.consumed && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3;
+  const isExpiringSoon = periodVisible && !finalDayForward && !usage.periodPending && !usage.consumed && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3;
 
   return (
     <Card className={`border-l-4 ${isExpired ? "border-l-destructive bg-destructive/5" : isExpiringSoon ? "border-l-warning bg-warning/5" : "border-l-accent bg-accent/5"} ${className ?? ""}`}>
@@ -60,10 +76,26 @@ const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleS
             <CreditCard className="w-4 h-4 text-accent shrink-0" />
             <span className="text-sm font-bold truncate">{t("booking.currentPlan", { plan: planName })}</span>
           </div>
-          <PlanUsageBadge usage={usage} />
+          {!finalDayForward && <PlanUsageBadge usage={usage} />}
         </div>
 
-        {periodVisible && (usage.periodPending ? (
+        {finalDayForward && usage.windowEnd ? (
+          <div className="space-y-1.5" data-testid="plan-final-day">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 shrink-0 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">{t("booking.finalDayToday", { end: md(subDays(usage.windowEnd, 1)) })}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <CalendarCheck className="w-4 h-4 shrink-0 text-accent" />
+              <span className="text-xs font-bold text-foreground">
+                {nextPeriod
+                  ? t("booking.periodLegendNext", { start: md(nextPeriod.start), end: md(subDays(nextPeriod.end, 1)) })
+                  : t("booking.nextPeriodFromNextBooking")}
+                {usage.total != null && t("booking.nextPeriodCount", { count: usage.total })}
+              </span>
+            </div>
+          </div>
+        ) : periodVisible && (usage.periodPending ? (
           /* 期限未確定: 1回目の予約が入るまで期限は決まっていない（予約時に起算日へ自動設定） */
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 shrink-0 text-muted-foreground" />
@@ -98,7 +130,7 @@ const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleS
           </div>
         ))}
 
-        {!isExpired && !usage.isUnlimited && usage.total != null && (
+        {!isExpired && !finalDayForward && !usage.isUnlimited && usage.total != null && (
           <div className="space-y-1">
             <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
               <div
@@ -112,7 +144,7 @@ const PlanUsageCard = ({ planName, cycleStartDate, tenantPlans, bookings, cycleS
           </div>
         )}
 
-        {!isExpired && usage.isUnlimited && (
+        {!isExpired && !finalDayForward && usage.isUnlimited && (
           <p className="text-[11px] text-muted-foreground flex items-center gap-1">
             <CalendarCheck className="w-3.5 h-3.5 text-accent shrink-0" />
             {t("booking.usedUnlimited", { used: usage.used })}

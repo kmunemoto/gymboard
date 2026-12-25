@@ -193,6 +193,18 @@ export function computePlanUsage(
   };
 }
 
+/**
+ * 今日が利用期間の最終日か（2026-12-25）。月N回などのサブスクで、今回の期間が今日で終わる。
+ *
+ * お客様の画面ではこの日、「残り0日」「予約済み 1/4」「あと3回予約できます」を出さず、
+ * 次の期間の話に切り替える（宗本さん「これ見たら、お客様やる気失せるかな」。
+ * 最終日に「4回のうち1回しか使えないまま今日で終わり」と伝わり、残りの3回も使えないように見えていた）。
+ * 期限未確定・回数を使い切った・期間開始前・期限切れは対象外（それぞれ別の案内が出る）。
+ */
+export const isFinalDayOfPeriod = (u: PlanUsage): boolean =>
+  u.kind === "subscription" && !!u.windowEnd && !u.isExpired && !u.notStarted &&
+  !u.periodPending && !u.consumed && u.daysLeft === 0;
+
 // プラン名 + tenant_plans 定義から PlanUsageInput を解決する。
 // tenant_plans に該当があればそれを正とし、無ければ名称から推定（旧データ互換）。
 export function resolvePlanUsageInput(

@@ -121,7 +121,7 @@ export type DayRemainingBadge =
 /**
  * カレンダーの日付の下に何を出すか。
  *
- * - 選べる日 … 「残N」（N が少なければ色を変える。残2 以下はオレンジ、残1 は赤）。0 なら何も出さない
+ * - 選べる日 … 「残N」（残3 以上は緑、残2 以下は黄。2026-12-25 から赤は使わない）。0 なら何も出さない
  *   （当日で締切を過ぎた日など。押せるが取れない＝数字を出すと誤解させる）
  * - **満枠・1日の上限に達した日・受付を止めた日**は「満」。定休日・予約できる範囲の外などは何も出さない
  *
@@ -140,4 +140,40 @@ export const dayRemainingBadge = (
   const n = typeof count === "function" ? count() : count;
   if (n <= 0) return null;
   return { kind: "remaining", count: n, few: n <= FEW_REMAINING_SLOTS, last: n <= LAST_REMAINING_SLOT };
+};
+
+/**
+ * 「いちばん早い空き」（2026-12-25）。カレンダーの上に、空きのある日を早い順に出す。
+ *
+ * 宗本さん（予約画面のスクリーンショット）「これ見たら、お客様やる気失せるかな」。
+ * 年末で、開いた月（12月）に選べる日が2日しか無く、どちらも残1だった。実際は翌月に空きが多いのに、
+ * 最初の画面で「取れない」と思って閉じてしまう。先の空きを、最初に見える所に出す。
+ *
+ * - 空きの判定は**カレンダーの「残N」と同じ関数**（badgeFor）を使う。別に数えると、
+ *   「いちばん早い空き」とカレンダーの数字が食い違う
+ * - skip … お客様の事情で出さない日（自分の予約がもうある日・回数の上限で取れない日）
+ * - from / to は yyyy-MM-dd（両端を含む）。limit 件見つかったら、そこで数えるのをやめる
+ */
+export const earliestOpenDays = (
+  fromKey: string,
+  toKey: string,
+  badgeFor: (key: string) => DayRemainingBadge,
+  skip: (key: string) => boolean,
+  limit = 3,
+): string[] => {
+  const out: string[] = [];
+  if (!fromKey || !toKey || fromKey > toKey) return out;
+  const cur = new Date(`${fromKey}T00:00:00Z`);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  // 予約できる範囲は長くても数か月。念のため回数の上限を置く（日付の計算が狂っても止まる）
+  for (let i = 0; i < 400 && out.length < limit; i += 1) {
+    const key = `${cur.getUTCFullYear()}-${pad(cur.getUTCMonth() + 1)}-${pad(cur.getUTCDate())}`;
+    if (key > toKey) break;
+    if (!skip(key)) {
+      const badge = badgeFor(key);
+      if (badge?.kind === "remaining" && badge.count > 0) out.push(key);
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
 };

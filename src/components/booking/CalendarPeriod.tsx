@@ -106,7 +106,10 @@ export const CalendarPeriodLegend = ({ view }: { view: CalendarPeriodView | null
           <span className="inline-block h-2.5 w-4 rounded-sm bg-accent/30" aria-hidden />
           <span>
             {t("booking.periodLegendCurrent", { start: md(view.current.start), end: md(lastDay(view.current.end)) })}
-            {view.remaining != null && (
+            {/* 最終日は「あと3回予約できます」を出さない（期間が今日までなので、もう使えないように見える。2026-12-25） */}
+            {view.finalDay ? (
+              <span className="ml-1 font-bold text-foreground">{t("booking.periodLegendFinalDay")}</span>
+            ) : view.remaining != null && (
               <span className="ml-1 font-bold text-foreground">
                 {view.remaining > 0
                   ? t("booking.periodLegendRemaining", { count: view.remaining })
@@ -117,6 +120,11 @@ export const CalendarPeriodLegend = ({ view }: { view: CalendarPeriodView | null
         </p>
       ) : (
         <p className="text-center">{t("booking.periodLegendPending")}</p>
+      )}
+      {view.finalDay && !view.next && (
+        <p className="text-center font-bold text-foreground" data-testid="calendar-period-next-from-booking">
+          {t("booking.nextPeriodFromNextBooking")}
+        </p>
       )}
       {view.next && (
         <p className="flex items-center justify-center gap-1.5">

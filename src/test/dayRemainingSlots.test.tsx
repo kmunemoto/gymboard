@@ -178,7 +178,8 @@ describe("カレンダーの1日ぶん", () => {
 
   // 2026-12-25 に色を逆にした（宗本さん「これ見たら、お客様やる気失せるかな」）。
   // 以前は 残1=赤・残2=オレンジ・残3以上=薄い灰色で、空いている日ほど選べない日に見えていた。
-  it("「残N」を出す。空きの多い日（残3以上）は緑・太字、残りわずか（残1・残2）は黄・太字。赤は使わない", () => {
+  // 残1 の赤は残す（同じ日に一度黄にしたが「戻して」。2026-10-11 の「最後の1枠は今取らないと埋まる」の意図）。
+  it("「残N」を出す。空きの多い日（残3以上）は緑・太字、残2 は黄・太字、最後の1枠（残1）は赤・太字", () => {
     const cls = (count: number, few: boolean, last: boolean) => {
       const { unmount } = render(<BookingCalendarDay date={day} ownUpcoming={false} ownPast={false} onColoredCell={false}
         badge={{ kind: "remaining", count, few, last }} />);
@@ -194,11 +195,14 @@ describe("カレンダーの1日ぶん", () => {
     expect(plenty).toContain("text-success");
     expect(plenty).toContain("font-bold");
     expect(plenty).not.toContain("text-muted-foreground");
-    for (const few of [two, one]) {
-      expect(few).toContain("text-warning");
-      expect(few).toContain("font-bold");
-    }
-    for (const c of [plenty, two, one]) expect(c).not.toContain("text-destructive");
+    expect(plenty).not.toContain("text-destructive");
+    expect(two).toContain("text-warning");
+    expect(two).toContain("font-bold");
+    expect(two).not.toContain("text-destructive");
+    expect(one).toContain("text-destructive");
+    expect(one).toContain("font-bold");
+    // 残1 が残2 と同じ色になっていない（2026-10-11 の要望。12/25 に一度消して戻した）
+    expect(one).not.toContain("text-warning");
   });
 
   it("選択中・今日のマス（背景に色）では目立つ色にしない（色の上に色で読めなくなる）", () => {

@@ -3,13 +3,14 @@ import { createStripeClient } from "../_shared/stripe.ts";
 import {
   PLAN_MAP,
   isValidLookupKey,
+  isSellableLookupKey,
   isUuid,
   isValidEnvironment,
 } from "../_shared/gymboard-plans.ts";
 
 // どの版が動いているかを外から確かめるための印（全部の応答に付く。中身は日付だけ）。
 // Edge Function は push でも Publish でも出ないので、デプロイの確認に使う（mem/ops/edge-function-deploy.md）。
-const BUILD = "2026-10-31-billing-flags";
+const BUILD = "2026-12-26-pro-only";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -49,6 +50,9 @@ Deno.serve(async (req) => {
 
     if (!isUuid(tenant_id)) return bad("Invalid tenant_id");
     if (typeof lookup_key !== "string" || !isValidLookupKey(lookup_key)) return bad("Invalid lookup_key");
+    // 🔴 新しく申し込めるのは Pro だけ（2026-12-26。Starter・Standard は販売終了。_shared/gymboard-plans.ts）。
+    //    古いアプリ（2.0.7 まで）には Starter・Standard のボタンが残っていて、この文言がそのまま画面に出る
+    if (!isSellableLookupKey(lookup_key)) return bad("このプランの受付は終了しました。Pro プランをお選びください", 410);
     if (!isValidEnvironment(environment)) return bad("Invalid environment");
     if (typeof success_url !== "string" || typeof cancel_url !== "string") return bad("Missing URLs");
 

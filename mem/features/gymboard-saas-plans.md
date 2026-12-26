@@ -15,14 +15,14 @@
 気付きにくいので `src/test/gymboardPlans.test.ts` の
 「エッジ関数側のプラン定義と上限が一致する」テストで突き合わせている（消さないこと）。
 
-現在の上限:
+現在の上限（🔴 **2026-12-26 から申し込めるのは Free と Pro だけ**。下の「Free と Pro だけにした」）:
 
-| plan | 表示名 | 月額 | 顧客上限 | スタッフ上限 |
-|---|---|---|---|---|
-| `free` | Free | ¥0 | 5 | 1 |
-| `light` | Starter | ¥4,980 | 20 | 3 |
-| `standard` | Standard | ¥6,980 | **30**（2026-07-31に50から変更） | 5 |
-| `premium` | Pro | ¥9,800 | 無制限 | 無制限 |
+| plan | 表示名 | 月額 | 顧客上限 | スタッフ上限 | 販売 |
+|---|---|---|---|---|---|
+| `free` | Free | ¥0 | 5 | 1 | ○ |
+| `premium` | Pro | ¥9,800（年額 ¥98,000） | 無制限 | 無制限 | ○ |
+| `light` | Starter | ¥4,980 | 20 | 3 | **終了**（2026-12-26） |
+| `standard` | Standard | ¥6,980 | **30**（2026-07-31に50から変更） | 5 | **終了**（2026-12-26） |
 
 ## `tenants.max_customers` は「保存された値」であって導出値ではない
 
@@ -127,3 +127,24 @@ Web版（app.kyoto-salute.com）は再デプロイで即反映される。
 `ピラボード`（active-app-studio）や `セッコツボード`（fit-client-coach）は GymBoard から
 派生した別プロジェクトで、それぞれ自前のプラン定義に standard=50 を持っている。
 GymBoard の料金を変えても**自動では連動しない**し、連動させるべきかは商品ごとの判断。
+
+## Free と Pro だけにした（2026-12-26）
+
+宗本さん「プランをプロの一つだけにして」「つまり無料とプロだけ」。Starter（`light`）・Standard（`standard`）の販売をやめた。
+やめた時点で、本番に **Starter・Standard のジムは無かった**（Stripe の契約も無し）＝移し替えは不要だった。
+
+- 画面: `PLAN_CARDS` は Free・Pro の2つ。Starter・Standard は `RETIRED_PLAN_CARDS` に移し、**申し込みの選択肢には出さない**。
+  万一そのプランのジムがいたときに「現在のプラン」を出すためだけに残す（`getPlanCard` が両方を探す。料金画面は `getPlanCard` で引く）
+- 🔴 サーバー: 申し込み（`gymboard-create-checkout`）は `SELLABLE_LOOKUP_KEYS`（Pro の月額・年額）だけ受け付ける。
+  画面から消すだけだと、古い画面や API から Starter・Standard を申し込めてしまうため。
+  Starter・Standard は Stripe に問い合わせる前に **410「このプランの受付は終了しました。Pro プランをお選びください」**で断る
+  （画面はサーバーの `error` をそのままトーストに出すので、この文言が出る）。
+  Webhook は `PLAN_LOOKUP_KEYS`・`PLAN_MAP`（6つ）のまま＝万一残っていた契約のイベントも同じ上限で処理できる（Webhook は再デプロイ不要）
+- ⚠️ 古いアプリ（iOS 2.0.7 まで）は、新しいビルドが出るまで4つのプランを表示し続ける（JS がアプリに焼き込まれているため）。
+  ネイティブはアプリの中から申し込む（`NATIVE_DIRECT_CHECKOUT = true`）ので、Starter・Standard を押すと上の断り文が出る。誤って契約されることはない
+- デプロイ: `gymboard-create-checkout` は Lovable のエージェントに頼んで出す。`x-gymboard-build: 2026-12-26-pro-only` が返れば新しい版
+- 特定商取引法の表記（`Tokushoho.tsx`）・Help の手順（`help.section5Step3Desc`）から Starter・Standard を消した
+- LP（別の Lovable プロジェクト）の料金表（`Pricing.tsx` の `PLANS`）・特定商取引法のページも Free・Pro の2つにした（Pro を「おすすめ」に）
+- テスト: `gymboardPlans.test.ts`（選択肢は Free・Pro だけ・販売終了のプランの上限・サーバーは Pro だけ受け付ける・Webhook は6つ受け止める）
+- 残っていること: Stripe の Starter・Standard の価格（lookup_key `gymboard_starter_*`・`gymboard_standard_*`）は Stripe 側に残っている。
+  申し込みはサーバーで断るので実害はないが、Stripe のダッシュボードで「アーカイブ」しておくとよい（宗本さんの作業）

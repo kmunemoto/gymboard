@@ -18,6 +18,15 @@ export interface PlanCardDef {
   description: string;
 }
 
+/**
+ * 申し込める料金プラン（2026-12-26 から Free と Pro の2つだけ）。
+ *
+ * 宗本さん「プランをプロの一つだけにして」「つまり無料とプロだけ」（2026-12-26）。
+ * Starter（light）・Standard（standard）は販売をやめた（下の RETIRED_PLAN_CARDS）。
+ * やめた時点で、この2つに入っているジムは本番に無かった（移し替えは不要だった）。
+ * 🔴 サーバー側（supabase/functions/_shared/gymboard-plans.ts の SELLABLE_LOOKUP_KEYS）も Pro だけ受け付ける。
+ *    画面だけ消すと、古い画面や API から Starter・Standard を申し込めてしまう。
+ */
 export const PLAN_CARDS: PlanCardDef[] = [
   {
     plan: "free",
@@ -29,28 +38,6 @@ export const PLAN_CARDS: PlanCardDef[] = [
     monthlyLookupKey: null,
     yearlyLookupKey: null,
     description: "個人で試しに使い始めるためのプラン",
-  },
-  {
-    plan: "light",
-    name: "Starter",
-    monthlyPrice: 4980,
-    yearlyPrice: 49800,
-    maxCustomers: 20,
-    maxTrainers: 3,
-    monthlyLookupKey: "gymboard_starter_monthly",
-    yearlyLookupKey: "gymboard_starter_yearly",
-    description: "小規模ジム向け",
-  },
-  {
-    plan: "standard",
-    name: "Standard",
-    monthlyPrice: 6980,
-    yearlyPrice: 69800,
-    maxCustomers: 30,
-    maxTrainers: 5,
-    monthlyLookupKey: "gymboard_standard_monthly",
-    yearlyLookupKey: "gymboard_standard_yearly",
-    description: "中規模ジム向け",
   },
   {
     plan: "premium",
@@ -65,14 +52,45 @@ export const PLAN_CARDS: PlanCardDef[] = [
   },
 ];
 
+/**
+ * 販売をやめたプラン（2026-12-26）。申し込みの選択肢には出さない。
+ * 万一このプランのジムがいたときに「現在のプラン」を表示するためだけに残す（getPlanCard が探す）。
+ * 上限は Stripe Webhook 側の PLAN_MAP と同じ（契約が残っていた場合のイベントを同じ値で処理するため）。
+ */
+export const RETIRED_PLAN_CARDS: PlanCardDef[] = [
+  {
+    plan: "light",
+    name: "Starter",
+    monthlyPrice: 4980,
+    yearlyPrice: 49800,
+    maxCustomers: 20,
+    maxTrainers: 3,
+    monthlyLookupKey: "gymboard_starter_monthly",
+    yearlyLookupKey: "gymboard_starter_yearly",
+    description: "小規模ジム向け（販売終了）",
+  },
+  {
+    plan: "standard",
+    name: "Standard",
+    monthlyPrice: 6980,
+    yearlyPrice: 69800,
+    maxCustomers: 30,
+    maxTrainers: 5,
+    monthlyLookupKey: "gymboard_standard_monthly",
+    yearlyLookupKey: "gymboard_standard_yearly",
+    description: "中規模ジム向け（販売終了）",
+  },
+];
+
 export function lookupKeyFor(plan: GymboardPlan, period: GymboardPeriod): string | null {
   const card = PLAN_CARDS.find((p) => p.plan === plan);
   if (!card) return null;
   return period === "yearly" ? card.yearlyLookupKey : card.monthlyLookupKey;
 }
 
+/** 現在のプランの表示用。販売をやめたプランも探す（申し込みの選択肢は PLAN_CARDS だけ） */
 export function getPlanCard(plan: GymboardPlan): PlanCardDef | undefined {
-  return PLAN_CARDS.find((p) => p.plan === plan);
+  return PLAN_CARDS.find((p) => p.plan === plan) ?? RETIRED_PLAN_CARDS.find((p) => p.plan === plan);
 }
 
 /** ネイティブから決済へ行って戻ってくる中継ページのパス */

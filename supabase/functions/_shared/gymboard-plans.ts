@@ -42,6 +42,24 @@ export function isValidLookupKey(key: string): key is PlanLookupKey {
   return (PLAN_LOOKUP_KEYS as readonly string[]).includes(key);
 }
 
+/**
+ * 新しく申し込めるプラン（2026-12-26 から Pro だけ。Free は申し込み不要）。
+ *
+ * 宗本さん「プランをプロの一つだけにして」「つまり無料とプロだけ」（2026-12-26）。
+ * Starter・Standard は販売をやめた（やめた時点で、この2つのジムは本番に無かった）。
+ * 🔴 申し込み（gymboard-create-checkout）はこれで判定する。PLAN_LOOKUP_KEYS・PLAN_MAP は Webhook が
+ *    万一残っていた契約のイベントを同じ上限で処理するために残す（消すと、その契約の上限が書けなくなる）。
+ * 画面側は src/lib/gymboardPlans.ts の PLAN_CARDS（Free・Pro）と RETIRED_PLAN_CARDS。
+ */
+export const SELLABLE_LOOKUP_KEYS = [
+  'gymboard_pro_monthly',
+  'gymboard_pro_yearly',
+] as const satisfies readonly PlanLookupKey[];
+
+export function isSellableLookupKey(key: string): key is PlanLookupKey {
+  return (SELLABLE_LOOKUP_KEYS as readonly string[]).includes(key);
+}
+
 export function isUuid(v: unknown): v is string {
   return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }

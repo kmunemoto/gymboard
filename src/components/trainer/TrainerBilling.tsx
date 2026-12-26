@@ -9,6 +9,7 @@ import { useTenant } from "@/hooks/useTenant";
 import { openExternalUrl } from "@/lib/nativeBridge";
 import {
   PLAN_CARDS,
+  getPlanCard,
   lookupKeyFor,
   detectStripeEnvironment,
   checkoutWebOrigin,
@@ -159,7 +160,8 @@ const TrainerBilling = () => {
 
   // ===== Native (iOS/Android) view =====
   if (isNative) {
-    const currentCard = PLAN_CARDS.find((p) => p.plan === currentPlan)!;
+    // 販売をやめたプラン（Starter・Standard）のジムでも落ちないよう getPlanCard で探す（2026-12-26）
+    const currentCard = getPlanCard(currentPlan) ?? PLAN_CARDS[0];
     // ⚠️ 直書きしないこと。兄弟アプリが上流の課金画面に飛ぶ（2026-08-06 に実際にそうなっていた）
     const webPlansUrl = `${PRODUCTION_WEB_ORIGIN}/?tab=billing`;
     const currentPlanCard = (
@@ -294,7 +296,7 @@ const TrainerBilling = () => {
 
   // ===== Web view =====
   if (!isOwner) {
-    const card = PLAN_CARDS.find((p) => p.plan === currentPlan)!;
+    const card = getPlanCard(currentPlan) ?? PLAN_CARDS[0];
     return (
       <Card>
         <CardContent className="p-4">

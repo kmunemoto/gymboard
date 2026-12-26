@@ -69,8 +69,6 @@ const Tokushoho = () => {
 
   const priceRows: Row[] = [
     { label: t("tokushoho.priceFree"), value: t("tokushoho.priceFreeV") },
-    { label: t("tokushoho.priceStarter"), value: t("tokushoho.priceStarterV") },
-    { label: t("tokushoho.priceStandard"), value: t("tokushoho.priceStandardV") },
     { label: t("tokushoho.pricePro"), value: t("tokushoho.priceProV") },
     { label: t("tokushoho.priceNote"), value: t("tokushoho.priceNoteV") },
   ];

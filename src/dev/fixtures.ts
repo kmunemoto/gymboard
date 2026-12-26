@@ -167,10 +167,11 @@ export function buildDevFixtures(): Record<string, Record<string, unknown>[]> {
         trial_info_body: null,
         invite_code: "DEMO1234",
         status: "active",
-        gymboard_plan: "standard",
-        // Standard プランの上限（src/lib/gymboardPlans.ts の PLAN_CARDS と揃える）
-        max_customers: 30,
-        max_trainers: 3,
+        gymboard_plan: "premium",
+        // Pro プランの上限（src/lib/gymboardPlans.ts の PLAN_CARDS と揃える。上限なし＝null）。
+        // 2026-12-26 に Standard の販売をやめたので、見本のジムも Pro にした
+        max_customers: null,
+        max_trainers: null,
         owner_user_id: DEV_OWNER_ID,
         subscription_status: "active",
         trial_ends_at: null,

@@ -142,9 +142,12 @@ GymBoard の料金を変えても**自動では連動しない**し、連動さ�
   Webhook は `PLAN_LOOKUP_KEYS`・`PLAN_MAP`（6つ）のまま＝万一残っていた契約のイベントも同じ上限で処理できる（Webhook は再デプロイ不要）
 - ⚠️ 古いアプリ（iOS 2.0.7 まで）は、新しいビルドが出るまで4つのプランを表示し続ける（JS がアプリに焼き込まれているため）。
   ネイティブはアプリの中から申し込む（`NATIVE_DIRECT_CHECKOUT = true`）ので、Starter・Standard を押すと上の断り文が出る。誤って契約されることはない
-- デプロイ: `gymboard-create-checkout` は Lovable のエージェントに頼んで出す。`x-gymboard-build: 2026-12-26-pro-only` が返れば新しい版
+- 本番反映（2026-12-26・済み）: PR #558 をマージ → `gymboard-create-checkout` を Lovable のエージェントに頼んでデプロイ
+  （ほかの関数・ファイルは変更なし）→ DB から叩いて 401 に `x-gymboard-build: 2026-12-26-pro-only` が付くのを確認
+  （対照の `send-push-notification` も 401・`2026-11-11-push-quiet`）→ Web を Publish。LP も Publish した
 - 特定商取引法の表記（`Tokushoho.tsx`）・Help の手順（`help.section5Step3Desc`）から Starter・Standard を消した
-- LP（別の Lovable プロジェクト）の料金表（`Pricing.tsx` の `PLANS`）・特定商取引法のページも Free・Pro の2つにした（Pro を「おすすめ」に）
+- LP（別の Lovable プロジェクト）の料金表（`Pricing.tsx` の `PLANS`）・特定商取引法のページも Free・Pro の2つにした（Pro を「おすすめ」に。
+  カードは2列で中央寄せ。トップページの構造化データ（offers）も2件になる）。よくある質問の「いつでもアップグレード・ダウングレード」はそのままで正しい
 - テスト: `gymboardPlans.test.ts`（選択肢は Free・Pro だけ・販売終了のプランの上限・サーバーは Pro だけ受け付ける・Webhook は6つ受け止める）
 - 残っていること: Stripe の Starter・Standard の価格（lookup_key `gymboard_starter_*`・`gymboard_standard_*`）は Stripe 側に残っている。
   申し込みはサーバーで断るので実害はないが、Stripe のダッシュボードで「アーカイブ」しておくとよい（宗本さんの作業）

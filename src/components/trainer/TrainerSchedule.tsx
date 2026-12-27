@@ -520,6 +520,7 @@ const TrainerSchedule = () => {
     { limit: tenant?.weekly_peak_limit ?? null, days: tenant?.weekly_peak_days ?? null },
     tenant?.daily_total_limit ?? null,
     tenant?.daily_booking_limit_weekdays ?? null,
+    tenant?.daily_limit_counts_trials === true,
   );
 
   // その日の受付の札（止める／解除／上限を外す／戻す）。週タイムライン・週テーブル・

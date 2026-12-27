@@ -126,6 +126,13 @@ export interface Tenant {
    */
   daily_booking_limit_weekdays?: Record<string, number> | null;
   /**
+   * 会員の1日の上限（daily_booking_limit・曜日ごとの上限・週の多い日）に、体験・ドロップインも
+   * 数えるか（2026-12-27）。true=会員は体験も含めた人数で締め切り、合計の上限（daily_total_limit）
+   * までの残りは体験だけが予約できる。false=会員だけで数える（今まで通り）。
+   * 判定は DB の `tenant_member_day_limits`（予定表の「n/◯人」は src/hooks/useDayReception.ts の写し）
+   */
+  daily_limit_counts_trials?: boolean;
+  /**
    * 担当のいる予約メニュー（例: ピラティス）の担当のシフトの時間を、そのメニュー専用にするか（2026-10-28）。
    * true=専用（担当のいない予約・体験を受けない）/ false=先着順。判定は DB（src/lib/bookingMenus.ts）
    */

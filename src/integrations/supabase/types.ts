@@ -2439,6 +2439,7 @@ export type Database = {
           current_period_end: string | null
           daily_booking_limit: number | null
           daily_booking_limit_weekdays: Json | null
+          daily_limit_counts_trials: boolean
           daily_summary_enabled: boolean
           daily_total_limit: number | null
           email: string | null
@@ -2523,6 +2524,7 @@ export type Database = {
           current_period_end?: string | null
           daily_booking_limit?: number | null
           daily_booking_limit_weekdays?: Json | null
+          daily_limit_counts_trials?: boolean
           daily_summary_enabled?: boolean
           daily_total_limit?: number | null
           email?: string | null
@@ -2606,6 +2608,7 @@ export type Database = {
           current_period_end?: string | null
           daily_booking_limit?: number | null
           daily_booking_limit_weekdays?: Json | null
+          daily_limit_counts_trials?: boolean
           daily_summary_enabled?: boolean
           daily_total_limit?: number | null
           email?: string | null

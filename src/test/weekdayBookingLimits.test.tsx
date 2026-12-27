@@ -316,8 +316,9 @@ describe("DB: 設定の列", () => {
 describe("DB: 上限の計算（tenant_member_day_limits）", () => {
   const { file, body } = latestDefinition("tenant_member_day_limits");
 
-  it("最後の定義がこの migration", () => {
-    expect(file).toBe("20261028010000_weekday_booking_limits.sql");
+  it("最後の定義は 2026-12-27 の migration（体験も数える設定。曜日の数え方は同じ・下で見る）", () => {
+    // src/test/dailyLimitCountsTrials.test.tsx
+    expect(file).toBe("20261227010000_daily_limit_counts_trials.sql");
   });
 
   it("🔴 曜日の上限を引く。曜日は 0=日曜（isodow % 7）、無ければ共通の上限", () => {
@@ -344,7 +345,8 @@ describe("DB: 残り枠（get_tenant_daily_limit_left）", () => {
   const { file, body } = latestDefinition("get_tenant_daily_limit_left");
 
   it("🔴 共通が「上限なし」でも、曜日の上限があれば返す。上限の無い日は返さない", () => {
-    expect(file).toBe("20261028010000_weekday_booking_limits.sql");
+    // 2026-12-27 に合計の残りの数え方だけ直した（src/test/dailyLimitCountsTrials.test.tsx）
+    expect(file).toBe("20261227010000_daily_limit_counts_trials.sql");
     expect(body).toContain("IF v_limit IS NULL AND v_total IS NULL AND v_weekdays IS NULL THEN");
     expect(body).toContain("AND (l.member_limit IS NOT NULL OR v_total IS NOT NULL)");
   });

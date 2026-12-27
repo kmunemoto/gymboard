@@ -96,6 +96,9 @@ export const TENANT_OPTIONAL_COL_GROUPS: readonly string[] = [
   "trial_booking_window_days",
   // 予約画面のいちばん上に出す「予約画面のご案内」（2026-11-14）。NULL = 出さない（今まで通り）。src/lib/bookingPageNote.ts
   "booking_page_note",
+  // 会員の1日の上限に体験・ドロップインも数えるか（2026-12-27）。既定 false（今まで通り）。
+  // 判定は DB の tenant_member_day_limits。画面は予定表の「n/◯人」と設定のスイッチだけ（src/hooks/useDayReception.ts）
+  "daily_limit_counts_trials",
 ];
 
 /**
@@ -159,6 +162,8 @@ export const TENANT_DEFAULT_FALSE_COLS: readonly string[] = [
   "same_day_later_reschedule_enabled",
   // 列が読めない環境では、キャンセルについての案内を今まで通りの場所に出す
   "cancel_policy_same_day_only",
+  // 列が読めない環境では、会員の上限を会員だけで数える（今まで通り。DB の判定も列が無ければ数えない）
+  "daily_limit_counts_trials",
 ];
 
 /** boolean 以外の列の既定値（null は「未設定」＝関連UIを出さない、の意味で使われる） */

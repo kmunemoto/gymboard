@@ -6,6 +6,7 @@ import { useTenant } from "@/hooks/useTenant";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -55,6 +56,15 @@ const toSelectValue = (n: number | null | undefined): string =>
  * 週は月曜〜日曜。体験は数えず、合計の上限はそのまま効く（確認済み）。
  * 「週に◯日まで」と「◯人まで」の両方を選んだときだけ効く。人数は会員の上限より大きいものだけ選べる。
  * 判定は DB の `tenant_member_day_limits`（src/lib/weeklyPeak.ts は予定表の表示用の写し）。
+ *
+ * ## 会員の上限に体験も数える（`tenants.daily_limit_counts_trials`・2026-12-27）
+ *
+ * 宗本さん「お客さん側から見た予約カレンダーは、満にしてほしい。体験の人から見たら1残ってるように
+ * してほしい」「体験も合わせたらもう5枠埋まってるのよ」。
+ * ON の店は、上の会員の上限（曜日ごと・週の多い日も）を体験・ドロップイン込みの人数で数える。
+ * 会員5・合計6 なら、会員4＋体験1 の日は会員には満・体験には残1（6人目は体験だけの枠）。
+ * 判定は DB の `tenant_member_day_limits`（予定表の「n/◯人」は src/hooks/useDayReception.ts の写し）。
+ * 会員の上限が無い店では効かないので、スイッチは押せない（週の設定と同じ）。
  */
 const TrainerDailyBookingLimit = () => {
   const { t } = useTranslation();
@@ -65,6 +75,7 @@ const TrainerDailyBookingLimit = () => {
   const [peakLimit, setPeakLimit] = useState<string>(NO_LIMIT);
   const [weekdayOn, setWeekdayOn] = useState(false);
   const [weekdays, setWeekdays] = useState<(number | null)[]>(() => Array(7).fill(null));
+  const [countsTrials, setCountsTrials] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -76,6 +87,10 @@ const TrainerDailyBookingLimit = () => {
     const current = tenant?.daily_total_limit;
     setTotalValue(typeof current === "number" && current >= 1 ? String(current) : NO_LIMIT);
   }, [tenant?.daily_total_limit]);
+
+  useEffect(() => {
+    setCountsTrials(tenant?.daily_limit_counts_trials === true);
+  }, [tenant?.daily_limit_counts_trials]);
 
   useEffect(() => {
     const parsed = parseWeekdayLimits(tenant?.daily_booking_limit_weekdays);
@@ -123,6 +138,8 @@ const TrainerDailyBookingLimit = () => {
     // 使っていない店（OFF のまま・保存済みの値も無い）は列に触らない（今まで通りの書き込み）
     const weekdayJson = weekdayLimitsToJson(weekdayLimits);
     const touchWeekdays = weekdayOn || parseWeekdayLimits(tenant.daily_booking_limit_weekdays) !== null;
+    // 体験も数える: 使っていない店（OFF のまま・保存済みも OFF）は列に触らない（今まで通りの書き込み）
+    const touchCountsTrials = countsTrials || tenant.daily_limit_counts_trials === true;
     setSaving(true);
     const { error } = await supabase
       .from("tenants")
@@ -131,6 +148,7 @@ const TrainerDailyBookingLimit = () => {
         daily_total_limit: nextTotal,
         ...peak,
         ...(touchWeekdays ? { daily_booking_limit_weekdays: weekdayJson } : {}),
+        ...(touchCountsTrials ? { daily_limit_counts_trials: countsTrials } : {}),
       } as never)
       .eq("id", tenant.id);
     if (error) {
@@ -225,6 +243,18 @@ const TrainerDailyBookingLimit = () => {
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">{t("closedDays.totalLimitDesc")}</p>
+          </div>
+          <div className="space-y-1.5" data-testid="count-trials">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="count-trials-toggle" className="text-xs font-bold">{t("closedDays.countTrialsLabel")}</Label>
+              <Switch
+                id="count-trials-toggle"
+                checked={countsTrials}
+                onCheckedChange={setCountsTrials}
+                disabled={minBase === null}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">{t("closedDays.countTrialsDesc")}</p>
           </div>
           <p className="text-xs text-muted-foreground">{t("closedDays.limitProxyNote")}</p>
           <Button onClick={handleSave} disabled={saving || !tenant} size="sm" className="h-10">

@@ -36,6 +36,8 @@ export function useDayReception(
   dailyTotalLimit: number | null = null,
   /** 曜日ごとの会員の上限（tenants.daily_booking_limit_weekdays の値そのまま。2026-10-28） */
   weekdayLimitsRaw: unknown = null,
+  /** 会員の上限に体験・ドロップインも数える店か（tenants.daily_limit_counts_trials。2026-12-27） */
+  countsTrials = false,
 ) {
   const { t } = useTranslation();
   const { closedDays, refetch } = useBookingClosedDays(fromKey, toKey);
@@ -113,16 +115,6 @@ export function useDayReception(
   const peakLimit = weeklyPeak.limit;
   const peakDays = weeklyPeak.days;
   const weekdayLimits = useMemo(() => parseWeekdayLimits(weekdayLimitsRaw), [weekdayLimitsRaw]);
-  /**
-   * その日の会員の上限（予定表の「n/◯人」）。曜日ごとの上限と週の「多い日」を反映する
-   * （src/lib/weekdayLimits.ts・src/lib/weeklyPeak.ts）。
-   * 🔴 判定の正は DB の `tenant_member_day_limits`。表示だけここで同じ計算をする。
-   */
-  const dailyLimitOn = useCallback(
-    (dateKey: string): number | null =>
-      memberLimitOn(dateKey, { dailyLimit, peakLimit, peakDays, weekdayLimits }, bookedCountOn, uncappedOn),
-    [dailyLimit, peakLimit, peakDays, weekdayLimits, bookedCountOn, uncappedOn],
-  );
 
   /** その日の体験・ドロップインの件数。DB の `tenant_day_trial_count` と同じ（キャンセル済み以外） */
   const trialCountOn = useCallback(
@@ -134,12 +126,37 @@ export function useDayReception(
   );
 
   /**
+   * 会員の上限に数える人数（2026-12-27）。DB の `tenant_member_day_limits` の booked と同じ。
+   *
+   * 宗本さん「体験も合わせたらもう5枠埋まってるのよ。だから、お客さん側の予約カレンダーは
+   * もう埋まってるようにしたい」→ 体験も数える店（`countsTrials`）は体験・ドロップインも足す。
+   * 体験も数えない店は今まで通り会員だけ（上の「仕組みから完全に外す」のまま）。
+   */
+  const limitCountOn = useCallback(
+    (dateKey: string): number => bookedCountOn(dateKey) + (countsTrials ? trialCountOn(dateKey) : 0),
+    [bookedCountOn, trialCountOn, countsTrials],
+  );
+
+  /**
+   * その日の会員の上限（予定表の「n/◯人」）。曜日ごとの上限と週の「多い日」を反映する
+   * （src/lib/weekdayLimits.ts・src/lib/weeklyPeak.ts）。週の「多い日」も limitCountOn で数える
+   * （体験も数える店は体験込み。DB と同じ）。
+   * 🔴 判定の正は DB の `tenant_member_day_limits`。表示だけここで同じ計算をする。
+   */
+  const dailyLimitOn = useCallback(
+    (dateKey: string): number | null =>
+      memberLimitOn(dateKey, { dailyLimit, peakLimit, peakDays, weekdayLimits }, limitCountOn, uncappedOn),
+    [dailyLimit, peakLimit, peakDays, weekdayLimits, limitCountOn, uncappedOn],
+  );
+
+  /**
    * 予定表の札に出す「n/◯人」（2026-10-26）。
    *
    * 合計の上限（体験込み）が会員の上限以下なら、合計のほうが先に効くので、**体験も足して**
    * 合計の上限と並べる。宗本さん「全ての予約を含めて一日5枠まで（体験も含める）」。
    *   会員5・合計5 → 会員3＋体験1 は「4/5人」
    *   会員4・合計5 → 今まで通り会員だけ「3/4人」（5枠目は体験のために空けてある設定）
+   *   会員5・合計6・体験も数える → 会員3＋体験1 は「4/5人」（会員の上限と並べる。2026-12-27）
    * 上限を外した日は合計の上限も外れる（DB の tenant_day_total_reached と同じ）。
    */
   const chipCountOn = useCallback(
@@ -149,9 +166,9 @@ export function useDayReception(
       if (dailyTotalLimit != null && !uncappedOn(dateKey) && (memberLimit == null || dailyTotalLimit <= memberLimit)) {
         return { bookedCount: members + trialCountOn(dateKey), dailyLimit: dailyTotalLimit };
       }
-      return { bookedCount: members, dailyLimit: memberLimit };
+      return { bookedCount: limitCountOn(dateKey), dailyLimit: memberLimit };
     },
-    [bookedCountOn, dailyLimitOn, uncappedOn, trialCountOn, dailyTotalLimit],
+    [bookedCountOn, dailyLimitOn, uncappedOn, trialCountOn, limitCountOn, dailyTotalLimit],
   );
 
   /**

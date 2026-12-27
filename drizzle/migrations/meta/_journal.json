@@ -22,6 +22,13 @@
       "when": 1797228268537,
       "tag": "0002_add_measurement_and_member_optional_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798379438487,
+      "tag": "0003_daily_limit_counts_trials",
+      "breakpoints": true
     }
   ]
 }

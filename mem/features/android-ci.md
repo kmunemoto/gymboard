@@ -208,6 +208,27 @@ Please commit your changes or stash them before you merge.
 | 2026-12-25 | **Play Console で確認** | **Play Console で確認** | 「リリースノート考えて」の合図で実績化。**iOS 2.0.6 = Actions #199（`97ef249`・12/14 07:36Z・#550 連絡先の保存の画面側・#551 会員情報と計測データの追加入り）がリリース済み**。🔴 **本番の `app_releases.latest_version`（ios）を 2.0.5 → 2.0.6 に上げた**（anon とお客様を演じて `get_app_release('ios')` が 2.0.6、android は0行のままを確認）。**2.0.7 は入れていない**: Actions #200（`99a8eed`）で 12/25 12:35Z にアップロード成功（ログの `UPLOAD SUCCEEDED with no errors` / Delivery UUID `008003de-6836-4245-a07e-0c349bdb06dd` で確認）したのは合図の約1時間20分前で、公開を確かめられないため。`MARKETING_VERSION` は 2.0.7 のまま（まだ審査前。#200 を出すため）。ノートは **2.0.7 の中身**で書いた: #554（予約カレンダーの残り枠の色・いちばん早い空き・利用期間の最終日の案内）。⚠️ Apple の注意（90725）は今回も出た: 2027年4月から iOS 27 SDK が必須。⚠️ **Android**: #550・#551・#554 は次に手元でビルドした版から入る。版数はリポジトリに書かない |
 | （次回） | **Play Console で確認** | **Play Console で確認** | Android の版数はリポジトリで管理していない。Android Studio で `android/app/build.gradle` を直接上げる（新しいパソコンは `C:\dev\gymboard`・鍵は `C:\dev\gymboard-keys\`）。新しいパソコンでは、ビルドの前に `npx -y @capacitor/assets@3 generate --android`（アイコンとスプラッシュ）。iOS は **2.0.6 まで反映済み**。**2.0.7 は Actions #200（`99a8eed`・12/25 12:35Z）でアップロード済み**（#554。審査への提出は宗本さん）。**2.0.8 は 12/27 に2回アップロードした**（宗本さん「2.0.8で回して」×2。#201（`90f0c62`）= #557 の残1 を赤に戻す・#558 の料金プランを Free と Pro だけに。#202（`3817300`）= それに加えて #561 の会員の上限に体験も数える設定）。**`MARKETING_VERSION` は 12/30 に 2.0.9 に上げてビルドする**（宗本さん「2.0.9で回して」。#562 のアップデートでログアウトされる不具合の修正を出すため。**2.0.8 までのどの版にも入っていない**）。🔴 次の合図で、出ている版を確かめて `app_releases.latest_version` を上げ、Actions の番号をここに書く。⚠️ **2.0.9 が出たら、2.0.8 で止めずに 2.0.9 まで上げること**（2.0.4 以前の人が 2.0.5〜2.0.8 に更新するとログアウトされる。`mem/auth/session-management.md`）。`MARKETING_VERSION` は 2.0.9 が審査を通ったら 2.1.0 などに上げる（審査を通った版のままビルドすると「previously approved version」で断られる） |
 
+### 🔴 iOS のビルドが「始まらないまま」失敗したら、Mac の順番待ち（2026-12-30）
+
+2.0.9（#203）が、15分待っただけで続けて失敗した。手順は1つも動いておらず、ログも空（404）。
+実行の注意書きにだけ理由が出る:
+
+```
+gh api repos/kmunemoto/gymboard/check-runs/<job id>/annotations
+  failure: The job was not acquired by Runner of type hosted even after multiple attempts
+  notice:  Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.
+```
+
+GitHub の Apple 製チップの Mac（`macos-15`）が足りないだけで、コードの問題ではない。何もアップロードされていない。
+
+1. まずやり直す: `gh api -X POST repos/kmunemoto/gymboard/actions/runs/<run id>/rerun`
+2. 続けて始まらなければ、順番待ちの列が別の Intel の Mac で起動する:
+   `gh api -X POST repos/kmunemoto/gymboard/actions/workflows/ios-build.yml/dispatches -f ref=main -f 'inputs[runner]=macos-15-intel'`
+   （画面から回すときは「Run workflow」の「ビルドに使う Mac」で選ぶ）
+3. 待っている古い実行は止める（あとから始まると、同じ版が2つ上がる）
+
+⚠️ `macos-15-large` / `macos-15-xlarge` は有料の別物。選択肢に足さないこと。
+
 ### 🔴 npm install の一過性の失敗でビルドを落とさない（2026-09-05）
 
 Actions **#150** が `npm error code ECONNRESET` で **32秒**で失敗した。

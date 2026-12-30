@@ -2,10 +2,23 @@ name: iOS Build & Upload
 
 on:
   workflow_dispatch:
+    inputs:
+      # GitHub の macos-15（Apple 製チップの Mac）は、混むと割り当てられず、15分待ったあと
+      # **一度も始まらないまま**打ち切られる（2026-12-30 に続けて起きた。ログは空で、注意書きに
+      # 「The job was not acquired by Runner of type hosted」と出る。コードの問題ではない）。
+      # やり直しても始まらないときだけ、順番待ちの列が別の Intel の Mac（macos-15-intel）を選ぶ。
+      # ⚠️ `macos-15-large` / `macos-15-xlarge` は有料の別物なので、ここに足さない。
+      runner:
+        description: 'ビルドに使う Mac（ふだんは macos-15 のまま。順番待ちで始まらないときだけ macos-15-intel）'
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-15-intel
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       # ── 必要なシークレットが揃っているかを最初に見る ──────────────────────
       # 揃っていなければ**15分ビルドしてから**アップロードで落ちる。ここで30秒で落とす。

@@ -264,6 +264,9 @@ Lovable の自動コミット（`5a850e8`）が `.env` の `VITE_SUPABASE_URL` �
 
 → **Google Cloud Console の承認済みリダイレクト URI は変えなくてよい。`.env` も戻さないこと**（Lovable が管理している値）。
 
+🔴 **この確認には見落としがあった（2026-12-30 に判明）。** ログイン情報を端末に保存する名前も URL から作られていて、
+一緒に変わっていた。更新した人がログアウトされていた。直し方と経緯は `mem/auth/session-management.md` の最後。
+
 Apple 側の Domains は `oauth.lovable.app` / `gymboard.lovable.app` / `app.kyoto-salute.com`。
 
 ### 私が2回間違えた経緯

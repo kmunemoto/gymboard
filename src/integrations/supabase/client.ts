@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
 import { createFixtureClient } from '@/dev/fixtureClient';
+import { AUTH_STORAGE_KEY, adoptLegacyAuthSession } from '@/lib/authStorageKey';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -16,10 +17,15 @@ const USE_DEV_FIXTURES = import.meta.env.DEV && import.meta.env.VITE_DEV_FIXTURE
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
-const realClient = () =>
-  createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+const realClient = () => {
+  // 🔴 createClient より前に呼ぶ（作られた瞬間に、保存済みのログインを読みに行くため）
+  adoptLegacyAuthSession();
+  return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       storage: brokeredPreviewStorage(),
+      // 🔴 **消さないこと。消すと、接続先（SUPABASE_URL）が変わった版で全員ログアウトされる。**
+      // 既定の名前は接続先の URL から作られる。2026-12-08 に実害が出た。詳細は src/lib/authStorageKey.ts
+      storageKey: AUTH_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
       // 🔴 **消さないこと。消すと OAuth のトークンがアプリ外のブラウザに渡る。**
@@ -45,6 +51,7 @@ const realClient = () =>
       flowType: 'pkce',
     }
   });
+};
 
 export const supabase = (USE_DEV_FIXTURES
   ? createFixtureClient()
